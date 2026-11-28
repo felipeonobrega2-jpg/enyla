@@ -15,6 +15,7 @@ import ConversaDiretor from "./predio/ConversaDiretor"
 import { AgendadorView } from "./AgendadorView"
 import { MessageCircle, ClipboardList, Repeat, RotateCcw, Printer, FileText, ShieldCheck, GraduationCap, Wifi, WifiOff, Sparkles, Clock, Power } from "lucide-react"
 import { Pagina, CabecalhoPagina, Cartao, TituloCartao, Esqueleto, Segmentado } from "./ds"
+import { SocialView } from "./SocialView"
 import { EscritorioVirtual } from "./EscritorioVirtual"
 import { Gaveta } from "./ds"
 import { HORA_INICIO, type Escritorio, type IdMesa, type Mesa, type EstadoMesa } from "../lib/escritorio"
@@ -119,12 +120,12 @@ export function EscritorioView({ kanban = [], lancamentos = [], saldoContas = nu
   const [filtro, setFiltro] = useState<IdMesa | null>(null)
   const [agora, setAgora] = useState(() => Date.now())
   const [mostrar, setMostrar] = useState(12)
-  const [modo, setModo] = useState<"predio" | "sala" | "detalhes" | "rotinas">("predio")
+  const [modo, setModo] = useState<"predio" | "sala" | "detalhes" | "rotinas" | "social">("predio")
   const [feedAberto, setFeedAberto] = useState(false)
   const [conversa, setConversa] = useState<IdDiretor | null>(null)   // conversa com um diretor aberta pela versão 2D
   const [emReuniao, setEmReuniao] = useState(false)                  // aberta direto na reunião (tela cheia, por voz)
-  useEffect(() => { try { const m = localStorage.getItem("escritorio:modo"); if (m === "detalhes" || m === "rotinas" || m === "sala") setModo(m) } catch { /* sem storage */ } }, [])
-  const trocarModo = (v: "predio" | "sala" | "detalhes" | "rotinas") => { setModo(v); try { localStorage.setItem("escritorio:modo", v) } catch { /* sem storage */ } }
+  useEffect(() => { try { const m = localStorage.getItem("escritorio:modo"); if (m === "detalhes" || m === "rotinas" || m === "sala" || m === "social") setModo(m) } catch { /* sem storage */ } }, [])
+  const trocarModo = (v: "predio" | "sala" | "detalhes" | "rotinas" | "social") => { setModo(v); try { localStorage.setItem("escritorio:modo", v) } catch { /* sem storage */ } }
   useEffect(() => {
     const carregar = () => fetch("/api/escritorio").then(r => r.ok ? r.json() : null).then(x => { if (x) { setD(x); setAgora(Date.now()) } }).catch(() => {})
     carregar()
@@ -155,7 +156,7 @@ export function EscritorioView({ kanban = [], lancamentos = [], saldoContas = nu
     : trabalhando ? `${trabalhando} ${trabalhando === 1 ? "agente trabalhando" : "agentes trabalhando"} agora · ${totalHoje} entregas hoje`
     : `Todos de plantão · ${totalHoje} entregas hoje`
 
-  const segmentado = <Segmentado valor={modo} onChange={trocarModo} opcoes={[{ v: "predio", nome: "Prédio" }, { v: "sala", nome: "Sala" }, { v: "detalhes", nome: "Detalhes" }, { v: "rotinas", nome: "Rotinas" }]} />
+  const segmentado = <Segmentado valor={modo} onChange={trocarModo} opcoes={[{ v: "predio", nome: "Prédio" }, { v: "sala", nome: "Sala" }, { v: "detalhes", nome: "Detalhes" }, { v: "rotinas", nome: "Rotinas" }, { v: "social", nome: "Social" }]} />
   const licoes = Number((d.mesas.find(m => m.id === "aprendiz")?.extra ?? "").match(/\d+/)?.[0] ?? 0)
   const linhaFeed = (e: Escritorio["feed"][number], i: number) => {
     const { cor, Icone } = VISUAL[e.mesa]
@@ -220,6 +221,13 @@ export function EscritorioView({ kanban = [], lancamentos = [], saldoContas = nu
       </Pagina>
     )
   }
+
+  if (modo === "social") return (
+    <Pagina>
+      <CabecalhoPagina titulo="Escritório" sub="Instagram: conexão e conversas recebidas" acoes={segmentado} />
+      <SocialView />
+    </Pagina>
+  )
 
   if (modo === "rotinas") return (
     <Pagina>

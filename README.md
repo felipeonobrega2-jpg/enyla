@@ -46,3 +46,17 @@ A Pluggy segue no que está configurado. A Openi roda junto quando `OPENI_API_KE
 ```
 
 `banco` (opcional) dá o nome da conta no cadastro, criada sozinha na primeira vez (Openi ou Pluggy), com o mapa `contasDoBanco` gravado para a conciliação não sugerir a conta de outro banco. `antesDe` / `aPartirDe` limitam o período de cada conta. Movimentos entram pelo id `openi:<id externo>` e nunca alteram linhas já existentes.
+
+## Social seller: Instagram (parte 1, só recebe)
+
+API oficial do Instagram com login do Instagram (Standard Access, app em modo desenvolvimento). Escopos: `instagram_business_basic`, `instagram_business_manage_messages`, `instagram_business_manage_comments`. Esta parte **não envia nenhuma mensagem**.
+
+Variáveis de ambiente (valores só na Vercel, nunca no repositório):
+
+- `INSTAGRAM_APP_ID`: id do app do Instagram.
+- `INSTAGRAM_APP_SECRET`: segredo do app; assina o `state` do login e confere o `X-Hub-Signature-256` do webhook.
+- `INSTAGRAM_WEBHOOK_VERIFY_TOKEN`: texto combinado com o painel da Meta para a verificação (`hub.challenge`).
+
+No painel da Meta: URI de redirecionamento do login `https://<dominio>/api/social/oauth`; URL do webhook `https://<dominio>/api/social/webhook`, campos `messages`, `comments` e `mentions`.
+
+Rotas: `GET /api/social/oauth` (login e callback), `POST /api/social/oauth` (situação, sem token), `GET/POST /api/social/webhook`, `GET /api/social/cron-refresh` (diário, com `CRON_SECRET`, renova o token quando faltam menos de 20 dias), `GET /api/social/threads`. Tela: Escritório → Social. Migração aditiva: `supabase/migrations/20261202_social_threads.sql` (rodar no SQL Editor).
