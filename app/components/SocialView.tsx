@@ -5,7 +5,7 @@
 import React, { useEffect, useState } from "react"
 import { Cartao, Selo, Esqueleto } from "./ds"
 
-type Status = { conectado: boolean; usuario: string | null; diasRestantes: number | null; configurado: boolean }
+type Status = { conectado: boolean; usuario: string | null; diasRestantes: number | null; configurado: boolean; webhook: { ok: boolean; erro: string | null; em: string | null } | null }
 type Thread = {
   id: string; igsid: string; handle: string | null; nome: string | null; ultima_mensagem: string | null; ultima_mensagem_em: string | null
   janela_24h_ate: string | null; janela_7d_ate: string | null; estado: string; kanban_card_id: string | null
@@ -38,7 +38,10 @@ export function SocialView() {
               {st.conectado ? `Conectado${st.usuario ? ` como @${st.usuario}` : ""}${st.diasRestantes != null ? ` · token vale mais ${st.diasRestantes} dias (renova sozinho)` : ""}`
                 : st.configurado ? "Não conectado." : "Faltam INSTAGRAM_APP_ID e INSTAGRAM_APP_SECRET na Vercel."}
             </p>
-            {aviso && <p className="text-[12px] text-[#8456e8] mt-1">{aviso}</p>}
+            {st.conectado && st.webhook && (st.webhook.ok
+              ? <p className="text-[12px] text-[#1f8f4e] mt-1">Webhook assinado: DMs e comentários chegam aqui.</p>
+              : <p className="text-[12px] text-[#c0392b] mt-1">Webhook não assinado: {st.webhook.erro ?? "erro desconhecido"} Use Reconectar para tentar de novo.</p>)}
+            {aviso &&<p className="text-[12px] text-[#8456e8] mt-1">{aviso}</p>}
           </div>
           <div className="flex items-center gap-2">
             <Selo tom={st.conectado ? "sucesso" : "neutro"}>{st.conectado ? "Conectado" : "Desconectado"}</Selo>

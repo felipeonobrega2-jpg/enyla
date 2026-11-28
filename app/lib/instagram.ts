@@ -151,6 +151,24 @@ export async function trocarCodePorTokenLongo(p: { appId: string; appSecret: str
   return { ok: true, token, expiraEm: Math.floor(Date.now() / 1000) + (Number(longo?.expires_in) || 60 * 86400), userId }
 }
 
+// Assina a conta nos eventos do webhook (DM e comentário). Nunca lança: o resultado é só registrado.
+export const CAMPOS_WEBHOOK = "messages,comments"
+export async function inscreverWebhook(userId: string | null, token: string, buscar: Buscar = fetch):
+  Promise<{ ok: true } | { ok: false; erro: string }> {
+  if (!userId) return { ok: false, erro: "Sem o id da conta para assinar o webhook." }
+  try {
+    const u = new URL(`https://graph.instagram.com/v27.0/${encodeURIComponent(userId)}/subscribed_apps`)
+    u.searchParams.set("subscribed_fields", CAMPOS_WEBHOOK)
+    const res = await buscar(u.toString(), { method: "POST", headers: { Authorization: `Bearer ${token}` } })
+    const corpo = await res.json().catch(() => null) as Dados | null
+    if (res.ok && corpo?.success === true) return { ok: true }
+    const msg = txt(obj(corpo?.error).message)   // mensagem da API, sem token
+    return { ok: false, erro: `O Instagram recusou a assinatura do webhook${res.status ? ` (HTTP ${res.status})` : ""}${msg ? `: ${msg.slice(0, 160)}` : ""}.` }
+  } catch {
+    return { ok: false, erro: "Falha de rede ao assinar o webhook do Instagram." }
+  }
+}
+
 // Renova quando faltam menos de 20 dias (o Instagram só renova token com mais de 24 h e ainda válido)
 export function precisaRenovar(expiraEmSeg: number | null | undefined, agoraMs = Date.now()): boolean {
   if (!expiraEmSeg) return true

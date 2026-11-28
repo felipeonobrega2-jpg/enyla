@@ -5,12 +5,15 @@ import { supabase } from "./supabase"
 import { gravarCampos, lerCampos } from "./configAtomica"
 import { calcularJanelas, renovarTokenLongo, precisaRenovar, type EventoSocial } from "./instagram"
 
-const CAMPOS = ["instagramToken", "instagramTokenExpiraEm", "instagramTokenRenovadoEm", "instagramUserId", "instagramUsername", "instagramConectadoEm"]
+const CAMPOS = ["instagramToken", "instagramTokenExpiraEm", "instagramTokenRenovadoEm", "instagramUserId", "instagramUsername", "instagramConectadoEm",
+  "instagramWebhookOk", "instagramWebhookErro", "instagramWebhookEm"]
 
-export async function gravarConexao(c: { token: string; expiraEm: number; userId: string | null; username: string | null }) {
+export async function gravarConexao(c: { token: string; expiraEm: number; userId: string | null; username: string | null; webhook?: { ok: boolean; erro?: string } }) {
+  const agora = new Date().toISOString()
   await gravarCampos({
-    instagramToken: c.token, instagramTokenExpiraEm: c.expiraEm, instagramTokenRenovadoEm: new Date().toISOString(),
-    instagramUserId: c.userId, instagramUsername: c.username, instagramConectadoEm: new Date().toISOString(),
+    instagramToken: c.token, instagramTokenExpiraEm: c.expiraEm, instagramTokenRenovadoEm: agora,
+    instagramUserId: c.userId, instagramUsername: c.username, instagramConectadoEm: agora,
+    ...(c.webhook ? { instagramWebhookOk: c.webhook.ok, instagramWebhookErro: c.webhook.ok ? null : (c.webhook.erro ?? "Erro desconhecido."), instagramWebhookEm: agora } : {}),
   })
 }
 
@@ -22,6 +25,7 @@ export async function statusConexao() {
     usuario: (c.instagramUsername as string | undefined) ?? null,
     expiraEm: exp ? new Date(exp * 1000).toISOString() : null,
     diasRestantes: exp ? Math.floor((exp * 1000 - Date.now()) / 86_400_000) : null,
+    webhook: c.instagramWebhookOk === undefined ? null : { ok: c.instagramWebhookOk === true, erro: (c.instagramWebhookErro as string | null | undefined) ?? null, em: (c.instagramWebhookEm as string | undefined) ?? null },
   }
 }
 

@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest"
 import { createHmac } from "node:crypto"
 import {
   assinarState, validarState, assinaturaWebhookValida, desafioWebhook, calcularJanelas, janelaAberta,
-  extrairEventos, precisaRenovar, renovarTokenLongo, trocarCodePorTokenLongo, urlLogin, ESCOPOS,
+  extrairEventos, precisaRenovar, renovarTokenLongo, trocarCodePorTokenLongo, inscreverWebhook, urlLogin, ESCOPOS,
 } from "@/app/lib/instagram"
 
 const SEGREDO = "segredo-de-teste"
@@ -123,5 +123,30 @@ describe("token de longa duração", () => {
   it("code recusado devolve erro sem token", async () => {
     const r = await trocarCodePorTokenLongo({ appId: "a", appSecret: "s", redirectUri: "u", code: "c" }, (() => resposta({ error_message: "x" })) as unknown as typeof fetch)
     expect(r.ok).toBe(false)
+  })
+})
+
+describe("assinatura do webhook da conta (subscribed_apps)", () => {
+  it("chama POST na v27.0 com messages,comments e o token no cabeçalho", async () => {
+    const f = vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ success: true }) } as Response))
+    expect(await inscreverWebhook("123", "TOKEN", f as unknown as typeof fetch)).toEqual({ ok: true })
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe("https://graph.instagram.com/v27.0/123/subscribed_apps?subscribed_fields=messages%2Ccomments")
+    expect(init.method).toBe("POST")
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer TOKEN")
+    expect(url).not.toContain("TOKEN")
+  })
+  it("devolve erro (sem lançar) quando o Instagram recusa", async () => {
+    const f = vi.fn(() => Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ error: { message: "Permissão negada" } }) } as Response))
+    const r = await inscreverWebhook("123", "TOKEN", f as unknown as typeof fetch)
+    expect(r.ok).toBe(false)
+    expect(!r.ok && r.erro).toContain("HTTP 400")
+    expect(!r.ok && r.erro).not.toContain("TOKEN")
+  })
+  it("devolve erro (sem lançar) quando a rede falha ou falta o id da conta", async () => {
+    const f = vi.fn(() => Promise.reject(new Error("rede")))
+    expect((await inscreverWebhook("123", "T", f as unknown as typeof fetch)).ok).toBe(false)
+    expect((await inscreverWebhook(null, "T", f as unknown as typeof fetch)).ok).toBe(false)
+    expect(f).toHaveBeenCalledTimes(1)
   })
 })

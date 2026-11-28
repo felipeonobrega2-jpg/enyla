@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { assinarState, validarState, urlLogin, trocarCodePorTokenLongo } from "@/app/lib/instagram"
+import { assinarState, validarState, urlLogin, trocarCodePorTokenLongo, inscreverWebhook } from "@/app/lib/instagram"
 import { gravarConexao, nomeDaConta, statusConexao } from "@/app/lib/instagramServidor"
 
 // Login do Instagram (Instagram API with Instagram Login). Rota atrás do login do sistema (proxy.ts).
@@ -22,7 +22,10 @@ export async function GET(req: NextRequest) {
   const r = await trocarCodePorTokenLongo({ appId, appSecret, redirectUri, code })
   if (!r.ok) return volta(req, "falhou")
   const conta = await nomeDaConta(r.token)
-  await gravarConexao({ token: r.token, expiraEm: r.expiraEm, userId: conta.userId ?? r.userId, username: conta.username })
+  const userId = conta.userId ?? r.userId
+  const webhook = await inscreverWebhook(userId, r.token)   // falha só é registrada, não quebra o login
+  if (!webhook.ok) console.warn("[instagram] assinatura do webhook falhou:", webhook.erro)
+  await gravarConexao({ token: r.token, expiraEm: r.expiraEm, userId, username: conta.username, webhook })
   return volta(req, "conectado")
 }
 
