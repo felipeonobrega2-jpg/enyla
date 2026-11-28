@@ -36,6 +36,8 @@ export async function enviarAoCliente(cliente: string, texto: string, leadJid?: 
   if (!cliente || !texto?.trim()) return { ok: false, erro: "Cliente e mensagem são obrigatórios.", status: 400 }
   const { destino, jid, motivo } = leadJid ? { destino: leadJid, jid: leadJid, motivo: undefined } : await destinoDoCliente(cliente)
   if (!destino) return { ok: false, erro: `Sem telefone de ${cliente} no cadastro e nenhuma conversa ligada a ele${motivo ? ` (${motivo})` : ""}.`, status: 404 }
+  const bloqueado = await (await import("./travasAtendimento")).contatoBloqueadoAgora({ nome: cliente, telefone: destino.replace(/@.*/, ""), jid: destino.includes("@") ? destino : jid })
+  if (bloqueado) return { ok: false, erro: `Nada foi enviado: ${bloqueado}.`, status: 409 }
   if (leadJid) await (await import("./agenteAuto")).reservarVezDeEnviar({ essencial: true }).catch(() => null)   // só registra na cota (Felipe aprovou: não barra)
   const r = await evo<WaMessage>("/message/sendText/{i}", { method: "POST", body: JSON.stringify({ number: destino, text: texto.trim() }) })
   if (!r.ok || !r.corpo?.key?.id) return { ok: false, erro: `Não enviou (${r.status}). Confira a conexão do WhatsApp.`, status: 502 }
