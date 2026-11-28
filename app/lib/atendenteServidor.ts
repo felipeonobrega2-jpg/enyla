@@ -1,5 +1,5 @@
 // O atendente do WhatsApp no servidor: lê o guia, o filtro de leads e a conversa, e devolve a próxima mensagem
-// no tom do Felipe, o que o cliente já contou do pedido e a avaliação do lead (ICP ou não).
+// como equipe ENYLA (nunca como o Felipe), o que o cliente já contou do pedido e a avaliação do lead (ICP ou não).
 // A tela usa para sugerir; o modo automático usa para responder sozinho (com as travas de agenteLeads).
 
 import { lerConfigLinha } from "./configAtomica"
@@ -18,6 +18,9 @@ import { CHAVE_PERGUNTA_VB, TEXTO_VB, deveFazerPerguntaVb, interpretarRespostaVb
 import { gravarNoConfig, perfilDaResposta, registrarPerguntaVb, tratarRespostaVb } from "./perguntaQuantidadeServidor"
 import { ehLeadOffset, faltaParaFichaOffset, temEstrelaPerto, travaOffset } from "./offsetRoteiro"
 import { PREFIXO_PERTO } from "./perto"
+import { travasDoAtendimento } from "./travasAtendimentoServidor"
+import { filtroEfetivo, valoresEmReais } from "./agenteLeads"
+import { pedidoDaConversa, valoresDoPedido, type PedidoDigital } from "./digital"
 import { arquivosDoCliente, contextoDaConversa, historicoDaConversa, pedidoAtendente, type Bloco } from "./pedidoAtendente"
 
 
@@ -169,6 +172,16 @@ export async function atender(jid: string, opts: { cfg?: Cfg; automatico?: boole
   if (a.resposta && a.lead && ehLeadOffset(a.lead)) {
     const t = travaOffset(a.resposta, { fichaCompleta: !faltaParaFichaOffset(a.dados) })
     if (t.reescrita) { a.resposta = t.resposta; a.alerta = "decisao_sua"; a.pode_enviar_sozinho = false; a.motivo_alerta = `Offset: resposta corrigida (${t.motivos.join(", ")}); o Felipe revisa` }
+  }
+  // Travas compartilhadas (travasAtendimento.ts): depois da IA, antes de qualquer envio. Barrou: sem resposta e pendência da equipe.
+  if (a.resposta) {
+    const digital = pedidoDaConversa((cfg as { pedidosDigitais?: PedidoDigital[] }).pedidosDigitais, jid)
+    const { r: barrada } = await travasDoAtendimento(a, {
+      jid, nome: conv?.nome, ehOffset: !!a.lead && ehLeadOffset(a.lead),
+      precosDoFiltro: [...valoresEmReais(filtroEfetivo(cfg.filtroLeads)), ...(digital ? valoresDoPedido(digital) : [])],
+      mensagensDoCliente: mensagens.filter(m => !m.from_me && m.corpo).slice(-5).map(m => m.corpo as string),
+    })
+    a = barrada
   }
   const resultado: ResultadoAtendente = { ...a, ultimaId, uso: { entrada: r.usage.input_tokens, cache: r.usage.cache_read_input_tokens ?? 0, gravouCache: r.usage.cache_creation_input_tokens ?? 0, saida: r.usage.output_tokens } }
   // Guarda para reaproveitar enquanto não chegar mensagem nova (follow-up e retomada não: são outra pergunta)
