@@ -1,7 +1,11 @@
 // Biblioteca de textos do Prospector (teste A/B): sorteio, fallback, nome só de gente, versão gravada no envio e contagem por versão.
 // Supabase, Evolution e Resend são simulados: nada é enviado de verdade.
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { ativosDaEtapa, classificarResposta, contarPorVersao, escolherTexto, montarTexto, novaVersao, sortearTexto, textoPrimeiroContato, TEXTOS_PADRAO, type TextoProspector } from "@/app/lib/prospectorTextos"
+import { ativosDaEtapa, classificarResposta, contarPorVersao, escolherTexto, montarTexto, novaVersao, sortearTexto, TEXTOS_PADRAO, type TextoProspector } from "@/app/lib/prospectorTextos"
+import { CORPO_PRIMEIRO, linkCadastro, textoPrimeiroContato } from "@/app/lib/prospectorEnvio"
+
+/** Corpo de teste com `{nome}` e `{remetente}` (o texto padrão da main não usa as duas). */
+const CORPO_NOME = "Oi, {nome}, tudo bem? Aqui é o {remetente}, da ENYLA. Vocês pegam serviço terceirizado de outra gráfica?"
 
 type Linha = Record<string, unknown>
 const mundo = vi.hoisted(() => ({ cfg: {} as Record<string, unknown>, prospectos: [] as Record<string, unknown>[], textos: [] as Record<string, unknown>[] }))
@@ -80,26 +84,26 @@ describe("fallback: nada mudou quando não há versão ativa", () => {
     expect(escolherTexto([t("s", "resposta_sim", "A", true)], "primeira")).toEqual({ corpo: TEXTOS_PADRAO.primeira })
   })
   it("os três textos padrão", () => {
-    expect(montarTexto(TEXTOS_PADRAO.primeira, { nome: "Ana" })).toBe("Oi, Ana, tudo bem? Aqui é o Felipe, da ENYLA. Vocês pegam serviço terceirizado de outra gráfica?")
+    expect(montarTexto(TEXTOS_PADRAO.primeira, { link: linkCadastro("whatsapp") })).toBe(textoPrimeiroContato("whatsapp"))
     expect(montarTexto(TEXTOS_PADRAO.resposta_sim, {})).toBe("Ótimo! A ENYLA vende impressão pro Brasil todo. Quando entra pedido do que vocês fazem, a gente passa pra uma gráfica parceira. Pra entrar nessa lista, é só se cadastrar aqui: https://app.enyla.com.br/parceiros. Qualquer dúvida, me chama.")
     expect(montarTexto(TEXTOS_PADRAO.resposta_nao, {})).toBe("Sem problema, obrigado pelo retorno! Bom trabalho aí.")
   })
-  it("a primeira não leva link e nenhum texto fala de caixinha, papel cartão ou perfumaria", () => {
-    expect(TEXTOS_PADRAO.primeira).not.toMatch(/\{link\}|https?:/)
+  it("a primeira é o texto da main (CORPO_PRIMEIRO + link) e nenhum texto fala de caixinha, papel cartão ou perfumaria", () => {
+    expect(TEXTOS_PADRAO.primeira).toBe(`${CORPO_PRIMEIRO} {link}`)
     for (const x of Object.values(TEXTOS_PADRAO)) expect(x).not.toMatch(/caixinha|papel cart|perfumaria/i)
   })
   it("{remetente} vem da config e o padrão é Felipe", () => {
-    expect(textoPrimeiroContato("", "Luiz")).toBe("Oi, tudo bem? Aqui é o Luiz, da ENYLA. Vocês pegam serviço terceirizado de outra gráfica?")
+    expect(montarTexto(CORPO_NOME, { remetente: "Luiz" })).toMatch(/Aqui é o Luiz, da ENYLA/)
     expect(montarTexto("Aqui é o {remetente}", { remetente: "  " })).toBe("Aqui é o Felipe")
   })
 })
 
 describe("{nome} só quando é nome de gente", () => {
   it("com nome de pessoa: 'Oi, Ana, tudo bem?'", () => {
-    expect(textoPrimeiroContato("Ana")).toMatch(/^Oi, Ana, tudo bem\? Aqui é o Felipe/)
+    expect(montarTexto(CORPO_NOME, { nome: "Ana" })).toMatch(/^Oi, Ana, tudo bem\? Aqui é o Felipe/)
   })
   it("sem nome: tira ', {nome}' e fica 'Oi, tudo bem?', sem vírgula sobrando", () => {
-    const x = textoPrimeiroContato("")
+    const x = montarTexto(CORPO_NOME, {})
     expect(x).toMatch(/^Oi, tudo bem\? Aqui é o Felipe/)
     expect(x).not.toMatch(/\{nome\}|,\s*,|Oi,\s*,|\s,/)
   })
@@ -119,9 +123,11 @@ describe("nome no envio: nomeDePessoa decide", () => {
   }
   const saidas = () => envios.evo.mock.calls.map(c => (JSON.parse((c[1] as { body: string }).body) as { text: string }).text)
   beforeEach(() => { seq = 0; mundo.cfg = { prospector_envio_ativo: true }; mundo.prospectos = []; mundo.textos = []; envios.evo.mockClear(); envios.email.mockClear() })
-  const rodar = () => executarEnvio({ agora: () => SEG_10H, primeiroContatoPausado: false, limitePrimeirosPorDia: 0 })
+  const rodar = () => executarEnvio({ agora: () => SEG_10H, primeiroContatoPausado: false, semEspacamento: true })
+  const versaoNome = () => [{ colecao: "prospectorTextos", id: "txt_n", v: 1, dados: t("txt_n", "primeira", "N", true, "2026-11-21T10:00:00Z", CORPO_NOME) }]
 
   it("nome de gente entra; nome de empresa sai junto com a vírgula", async () => {
+    mundo.textos = versaoNome()
     novo({ nome_fantasia: "Ana Souza" })      // primeiro nome reconhecido
     novo({ nome_fantasia: "Patoxx" })           // não é nome de gente
     await rodar()
@@ -131,13 +137,21 @@ describe("nome no envio: nomeDePessoa decide", () => {
   })
   it("remetente vem de prospector_remetente", async () => {
     mundo.cfg = { prospector_envio_ativo: true, prospector_remetente: "Luiz" }
+    mundo.textos = versaoNome()
     novo({})
     await rodar()
     expect(saidas()[0]).toBe("Oi, tudo bem? Aqui é o Luiz, da ENYLA. Vocês pegam serviço terceirizado de outra gráfica?")
   })
-  it("sem versão ativa: o envio grava sem textoId; com versão ativa grava o id e usa o corpo dela", async () => {
+  it("{link} vira o link do cadastro com utm do canal", async () => {
+    mundo.textos = [{ colecao: "prospectorTextos", id: "txt_l", v: 1, dados: t("txt_l", "primeira", "L", true, "2026-11-21T10:00:00Z", "Cadastro: {link}") }]
+    novo({})
+    await rodar()
+    expect(saidas()).toEqual([`Cadastro: ${linkCadastro("whatsapp")}`])
+  })
+  it("sem versão ativa: o envio grava sem textoId e vale o texto da main; com versão ativa grava o id e usa o corpo dela", async () => {
     const a = novo({})
     await rodar()
+    expect(saidas()).toEqual([textoPrimeiroContato("whatsapp")])
     const h0 = (mundo.prospectos.find(x => x.id === a.id)!.historico_etapas as { envio?: { textoId?: string } }[]).filter(x => x.envio)
     expect(h0.length).toBeGreaterThan(0)
     expect(h0.every(x => !("textoId" in (x.envio ?? {})))).toBe(true)
@@ -158,7 +172,7 @@ describe("nome no envio: nomeDePessoa decide", () => {
     ]
     const x = novo({}), y = novo({})
     const seq2 = [0.1, 0.9]
-    await executarEnvio({ agora: () => SEG_10H, primeiroContatoPausado: false, limitePrimeirosPorDia: 0, aleatorio: () => seq2.shift() ?? 0 })
+    await executarEnvio({ agora: () => SEG_10H, primeiroContatoPausado: false, semEspacamento: true, aleatorio: () => seq2.shift() ?? 0 })
     const idDe = (l: Linha) => (mundo.prospectos.find(p => p.id === l.id)!.historico_etapas as { envio?: { textoId?: string } }[]).find(h => h.envio)!.envio!.textoId
     expect([idDe(x), idDe(y)].sort()).toEqual(["txt_a", "txt_b"])
     expect(saidas().sort()).toEqual(["Versão A", "Versão B"])

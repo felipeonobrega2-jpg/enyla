@@ -1,7 +1,7 @@
 // Biblioteca de textos do Prospector (teste A/B): regras puras. Nada aqui lê banco nem envia mensagem.
 // A coleção `prospectorTextos` mora em dados_sistema (prospectorTextosServidor.ts). Texto nunca é sobrescrito:
 // editar é criar uma versão nova. Sem versão ativa na etapa, vale o texto padrão do código (TEXTOS_PADRAO).
-import { URL_CADASTRO_PARCEIROS } from "./prospectorEnvio"
+import { CORPO_PRIMEIRO, URL_CADASTRO_PARCEIROS } from "./prospectorEnvio"
 
 export const COLECAO_TEXTOS = "prospectorTextos"
 export const ETAPAS_TEXTO = ["primeira", "resposta_sim", "resposta_nao"] as const
@@ -22,9 +22,9 @@ export type TextoProspector = {
 export const CHAVE_REMETENTE = "prospector_remetente"
 export const REMETENTE_PADRAO = "Felipe"
 
-/** Texto do código, usado quando não há versão ativa na etapa. `{link}` = URL_CADASTRO_PARCEIROS. A primeira mensagem não leva link. */
+/** Texto do código, usado quando não há versão ativa na etapa. `{link}` = URL_CADASTRO_PARCEIROS (no primeiro contato, o envio passa o link com utm do canal). A primeira é o texto que já estava na main. */
 export const TEXTOS_PADRAO: Readonly<Record<EtapaTexto, string>> = {
-  primeira: "Oi, {nome}, tudo bem? Aqui é o {remetente}, da ENYLA. Vocês pegam serviço terceirizado de outra gráfica?",
+  primeira: `${CORPO_PRIMEIRO} {link}`,
   resposta_sim: "Ótimo! A ENYLA vende impressão pro Brasil todo. Quando entra pedido do que vocês fazem, a gente passa pra uma gráfica parceira. Pra entrar nessa lista, é só se cadastrar aqui: {link}. Qualquer dúvida, me chama.",
   resposta_nao: "Sem problema, obrigado pelo retorno! Bom trabalho aí.",
 }
@@ -75,9 +75,6 @@ export function escolherTexto(textos: readonly TextoProspector[], etapa: EtapaTe
   const t = igual ?? sortearTexto(textos, etapa, aleatorio)
   return t ? { corpo: t.corpo, textoId: t.id } : { corpo: TEXTOS_PADRAO[etapa] }
 }
-
-/** Texto padrão da primeira mensagem, já preenchido. */
-export const textoPrimeiroContato = (nome = "", remetente = REMETENTE_PADRAO) => montarTexto(TEXTOS_PADRAO.primeira, { nome, remetente })
 
 /** Lê um item da coleção sem confiar no formato; null se não for um texto válido. */
 export function textoDe(x: unknown): TextoProspector | null {
