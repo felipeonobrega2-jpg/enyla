@@ -23,6 +23,10 @@
     {
       "path": "/api/banco/cron",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/prospector/fila-respostas",
+      "schedule": "*/15 * * * *"
     }
   ]
 }
