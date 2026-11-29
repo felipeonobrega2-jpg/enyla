@@ -353,6 +353,7 @@ O Felipe autorizou rodar os dois scripts em 24/11/2026, 8h33 (cerca de R$ 120).
 | 47 | Prospector: liberar primeiro contato (`PRIMEIRO_CONTATO_PAUSADO = false`, com a linha do link "Cadastrar minha gráfica") e limite de 10 primeiros contatos por dia útil. PR 0 da issue #208; o template novo com link de cadastro (A/B, lembrete, descadastro) vem em PR separado e troca a pausa para `false` | Felipe (issue #208) | urgente | antes do cron de 26/11 | Claude Code | não | (PR da issue #208) |
 | 48 | Prospector: limites por canal no AppConfig (WhatsApp 30/dia, e-mail 100/dia), janela 8h–20h e espaçamento sem rajada (WhatsApp 1 a cada 24 min; e-mail no máximo 25 a cada 30 min, cron a cada 2 min). Troca o limite fixo de 10 | Felipe (PR #212, comentário de 26/11/2026) | urgente | — | Claude Code | em andamento (PR aberto) | (PR deste ajuste) |
 | 49 | Página `/d/[id]`: datas em pt-BR (previsão de entrega) e fuso de Brasília; parte (a) da issue #205 (a parte (b), helper + doc + CI, vem em outro PR) | Felipe | urgente | — | Claude Code | não (só formatação) | (PR da issue #205) |
+| 50 | Orçamentos (Lista): colunas "dias parado" e "última resposta do cliente" e ordenação pelo mais parado (só exibição, sem migração) | CCO (issue #222) | — | — | Claude Code | não | (PR da issue #222) |
 
 ## 44. Porta externa: leitura de parceiros
 
@@ -367,6 +368,10 @@ O Felipe autorizou rodar os dois scripts em 24/11/2026, 8h33 (cerca de R$ 120).
 ## 51. Fila: desfazer dispensa (issue #236)
 
 **Status:** Claude Code. **Aprovo:** pedido do Felipe na issue #236 (não envia nada). Aba "Dispensados" na Fila do WhatsApp com "Devolver à Fila" (um ou vários) e `POST /api/externo {acao:'restaurar_fila', ids}` (qualquer diretor, como o dispensar). Grava o mapa `filaDispensados` novo inteiro, sem as chaves devolvidas (por causa do `MANTER_SE_AUSENTE`), e registra autor e data em `filaRestaurados`. Id inexistente é ignorado. O dispensar da tela não guarda autor, então a lista mostra nome e data.
+
+## 53. Prospector: cadastro de parceiro pela conversa do WhatsApp (issue #252)
+
+**Status:** Claude Code. **Aprovo:** não (não envia nada novo; só extrai e grava). No modo parceiro, o que a gráfica escreve ou manda (texto, imagem, PDF) vira **rascunho de cadastro** em `cadastrosParceiros` (`origem: "prospector"`, `prospectoId`, `faltando`, `status: "novo"`), um por prospecto, anexos no mesmo bucket do formulário. A resposta confirma o que entendeu e pergunta só 1 a 2 itens do que falta. Completo: aviso ao Felipe, etapa `cadastrou` e linha no `historico_etapas`. A IA nunca aprova (`mudarStatus` é só do Felipe); o rascunho incompleto não conta como "já cadastrou". Preços dos cenários-exemplo e o aceite não bloqueiam a conclusão (o Felipe pede na análise). Código: `app/lib/rascunhoParceiro.ts`, `app/lib/atendenteParceiro.ts`. Teste: `tests/rascunhoParceiro.test.ts`.
 
 ## 54. Aprovo desligado: chave `aprovoObrigatorio` (issue #244)
 
@@ -390,5 +395,12 @@ O Felipe autorizou rodar os dois scripts em 24/11/2026, 8h33 (cerca de R$ 120).
 | 57 | Parceiros: `paraFornecedor` leva cada serviço do cadastro para `servicos` do motor (RegraCobranca) e reprocessa os aprovados (`POST /api/parceiros {acao:"reprocessar_aprovados"}`); transporte nunca vira frete | Felipe (26/11/2026) | — | — | Claude Code | não | (PR da issue #242) |
 | 58 | Porta externa: `acao=cadastrar_fornecedor` (só COO): cria fornecedor novo e ativo em `producao.fornecedores`; mesmo celular devolve o existente; não edita, não apaga, não envia | Felipe (issue #269) | urgente | hoje | Claude Code | não | (PR da issue #269) |
 | 59 | Porta externa: `mensagem_fornecedor` procura o id em `fornecedores` e depois em `producao.fornecedores`; resto igual, sem migração | Felipe (issue #271) | urgente | antes das 8h | Claude Code | não | (PR da issue #271) |
-| 60 | Motor: preço próprio de impressão frente e verso por fornecedor (`servicos.impressaoFrenteVerso`; sem a chave, dobro) | Felipe (issue #273) | — | — | Claude Code | não | (PR da issue #273) |
+| 60 | Prospector: envio a cada 30 min (8h–20h, seg–sex), teto por execução configurável (`MAX_EMAILS_POR_EXECUCAO`, padrão 4) e marca no agendador | Felipe (Aprovo agendador, 26/11/2026, 21h09) | — | — | Claude Code | não (aprovado) | (PR da issue #278) |
+| 61 | Cartão: trocar InfinitePay por Mercado Pago (aprovação do Offset e pedido Digital) | Felipe (urgente, 27/11/2026) | — | — | Claude Code | não (pedido do Felipe) | (PR checkout-mercadopago) |
+| 62 | Orçamento: condição de pagamento (padrão 50/50 ou parcelas em % e dias, da aprovação ou da entrega) no PDF, mensagem, aprovação e A receber | Felipe (27/11/2026) | — | — | Claude Code | não (pedido do Felipe) | (PR condicao-pagamento) |
 | 43 | Extrato bancário pela Openi no lugar da Pluggy (chave `bankFeedSource`, padrão `pluggy`; webhook `/api/openi/webhook`) | Felipe | — | — | Claude Code | **NÃO JUNTAR sem o Aprovo do Felipe** (mexe em acesso bancário) | (PR da issue #275) |
+| 61 | Relatórios: categorias neutras (Ajuste neutro, Transferência entre contas próprias) fora de receita, despesa e faturamento (marcação `neutra` na categoria; nome como alternativa) | Felipe (issue #280) | — | — | Claude Code | não | (PR da issue #280) |
+| 63 | Extrato Itaú pela Openi junto com a Pluggy (Santander): `OPENI_API_KEY` + `OPENI_CONTAS` ligam a Openi sem mexer em `bankFeedSource`; conta de cadastro criada sozinha para banco novo e `contasDoBanco` | Felipe (issue #286) | — | — | Claude Code | não (envs e webhook novo na Openi ficam com o Felipe) | (PR da issue #286) |
+| 64 | Pluggy: item do MeuPluggy que recusa o PATCH ("cant be updated") não marca banco parado; vale só a idade de `lastUpdatedAt` (36 h). Outros erros seguem marcando parado | Felipe (issue #293) | — | — | Claude Code | não | (PR da issue #293) |
+| 65 | DRE e recebido do mês excluem `entrada-nao-receita` (aporte); caixa e saldo seguem contando; linha "Aportes / entradas que não são receita" na DRE. Sem mudar dados | Felipe (issue #296) | — | — | Claude Code | não | (PR da issue #296) |
+| 66 | Motor: preço próprio de impressão frente e verso por fornecedor (`servicos.impressaoFrenteVerso`; sem a chave, dobro) | Felipe (issue #273) | — | — | Claude Code | não | (PR da issue #273) |
