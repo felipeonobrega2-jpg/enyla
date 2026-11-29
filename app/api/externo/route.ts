@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse, after } from "next/server"
 import { conferirChave, LIMITE_POR_HORA } from "@/app/lib/acessoExterno"
 import { DIRETORES, type IdDiretor, type LicaoDiretor } from "@/app/lib/diretoria"
-import { aquecerFoto, executarFerramenta, fotoRapida, renovarFoto } from "@/app/lib/conversaDiretor"
+import { aquecerFoto, executarFerramenta, fotoRapida, producaoAtual, renovarFoto } from "@/app/lib/conversaDiretor"
 import { lerConversa, gravarConversa, lerPlanos, type MsgConversa } from "@/app/lib/diretoriaServidor"
 import { lerCampos } from "@/app/lib/configAtomica"
 import { supabase } from "@/app/lib/supabase"
@@ -26,8 +26,11 @@ import { acaoPendenciaFelipe, leituraParaDiretor } from "@/app/lib/pendenciasFel
 import { acaoRestaurarFila } from "@/app/lib/filaRestaurar"
 import { pedidoExterno } from "@/app/lib/pedidoExterno"
 import { lerPertoExterno, AJUDA_PERTO } from "@/app/lib/pertoExterno"
+import { lerComercial, AJUDA_COMERCIAL } from "@/app/lib/comercialExterno"
 import { lerPropostasExterno, AJUDA_PROPOSTAS } from "@/app/lib/propostasExterno"
+import { lerFacasExterno, AJUDA_FACAS } from "@/app/lib/facasExterno"
 import { moverCardExterno } from "@/app/lib/moverCardExterno"
+import { registrarMovimentoExterno, podeRegistrarMovimento } from "@/app/lib/registrarMovimentoExterno"
 import { gravarDigitalExterno } from "@/app/lib/gravarDigitalExterno"
 import { importarProspectosExterno, MAX_ITENS_IMPORTAR } from "@/app/lib/importarProspectosExterno"
 import { mensagemFornecedorExterno } from "@/app/lib/mensagemFornecedorExterno"
@@ -69,7 +72,7 @@ export async function GET(req: NextRequest) {
 
   if (!o) return NextResponse.json({
     voce: `${info.nome}, ${info.cargo} (${info.area})`,
-    leitura: { "?o=dossie": "lista dos arquivos do dossiê (história, manual do sistema, linha do tempo, todas as conversas)", "?o=arquivo&nome=": "um arquivo do dossiê (markdown)", "?o=conhecimento": "conhecimento vivo do sistema (JSON)", "?o=empresa": "a empresa agora: números, sua área, seu plano, equipe", "?o=detalhe&area=": AREAS.join(" | ") + " | parceiros (só CCO e CMO)", ...(podeAcionarComercial(diretor) ? { "?o=parceiros": AJUDA_PARCEIROS } : { "?o=parceiros": "SÓ PARA AS CHAVES DO CCO E DA CMO (as outras recebem 403): cadastros de /parceiros e respostas do Prospector" }), "?o=historico_offset": AJUDA_HISTORICO_OFFSET, "?o=prazos_fornecedores": PODEM_LER_PRAZOS.includes(diretor) ? AJUDA_PRAZOS_FORNECEDORES : "SÓ PARA AS CHAVES DO COO E DO CTO (as outras recebem 403): prazos cadastrais dos fornecedores de produção", "?o=conversa": "o que você e o Felipe conversaram", "?o=pendencias_felipe": "TODAS AS CHAVES: as até 5 pendências do Felipe do dia (valor × urgência; valor em R$ ou null = sem valor, estimativa marcada), com quem pediu, e as suas abertas", ...(podeAcionarComercial(diretor) ? { "?o=propostas": AJUDA_PROPOSTAS } : { "?o=propostas": "SÓ PARA AS CHAVES DO CCO E DA CMO (as outras recebem 403): propostas Offset em JSON paginado" }), ...(podeAcionarComercial(diretor) ? { "?o=perto": AJUDA_PERTO } : { "?o=perto": "SÓ PARA AS CHAVES DO CCO E DA CMO (as outras recebem 403): a lista 'Perto de você'" }), ...(diretor === "cfo" ? { ...AJUDA_FINANCEIRO, ...AJUDA_CUSTO_LOTE } : { "?o=financeiro": "SÓ PARA A CHAVE DO CFO (as outras recebem 403): leitura financeira completa", "?o=custo_lote": "SÓ PARA A CHAVE DO CFO (as outras recebem 403): custo real por lote Offset" }), ...(diretor === "cmo" ? { "?o=meta_ads": "Meta Ads ao vivo (só leitura): conta, campanhas, conjuntos e anúncios; hoje, 7 e 30 dias; cache de 3 min; bloco funil por campanha (7 e 30 dias: leads, mql, orçamentos, pedidos, vendido, gasto, custo por lead e por MQL) e previsaoSaldoDias" } : {}) },
+    leitura: { "?o=dossie": "lista dos arquivos do dossiê (história, manual do sistema, linha do tempo, todas as conversas)", "?o=arquivo&nome=": "um arquivo do dossiê (markdown)", "?o=conhecimento": "conhecimento vivo do sistema (JSON)", "?o=empresa": "a empresa agora: números, sua área, seu plano, equipe", "?o=detalhe&area=": AREAS.join(" | ") + " | parceiros (só CCO e CMO)", "?o=detalhe&area=comercial&pagina=&jid=": AJUDA_COMERCIAL, ...(podeAcionarComercial(diretor) ? { "?o=parceiros": AJUDA_PARCEIROS } : { "?o=parceiros": "SÓ PARA AS CHAVES DO CCO E DA CMO (as outras recebem 403): cadastros de /parceiros e respostas do Prospector" }), "?o=historico_offset": AJUDA_HISTORICO_OFFSET, "?o=prazos_fornecedores": PODEM_LER_PRAZOS.includes(diretor) ? AJUDA_PRAZOS_FORNECEDORES : "SÓ PARA AS CHAVES DO COO E DO CTO (as outras recebem 403): prazos cadastrais dos fornecedores de produção", "?o=conversa": "o que você e o Felipe conversaram", "?o=pendencias_felipe": "TODAS AS CHAVES: as até 5 pendências do Felipe do dia (valor × urgência; valor em R$ ou null = sem valor, estimativa marcada), com quem pediu, e as suas abertas", ...(podeAcionarComercial(diretor) ? { "?o=propostas": AJUDA_PROPOSTAS } : { "?o=propostas": "SÓ PARA AS CHAVES DO CCO E DA CMO (as outras recebem 403): propostas Offset em JSON paginado" }), "?o=facas": AJUDA_FACAS, ...(podeAcionarComercial(diretor) ? { "?o=perto": AJUDA_PERTO } : { "?o=perto": "SÓ PARA AS CHAVES DO CCO E DA CMO (as outras recebem 403): a lista 'Perto de você'" }), ...(diretor === "cfo" ? { ...AJUDA_FINANCEIRO, ...AJUDA_CUSTO_LOTE } : { "?o=financeiro": "SÓ PARA A CHAVE DO CFO (as outras recebem 403): leitura financeira completa", "?o=custo_lote": "SÓ PARA A CHAVE DO CFO (as outras recebem 403): custo real por lote Offset" }), ...(diretor === "cmo" ? { "?o=meta_ads": "Meta Ads ao vivo (só leitura): conta, campanhas, conjuntos e anúncios; hoje, 7 e 30 dias; cache de 3 min; bloco funil por campanha (7 e 30 dias: leads, mql, orçamentos, pedidos, vendido, gasto, custo por lead e por MQL) e previsaoSaldoDias" } : {}) },
     escrita: { "POST {acao:'relatar', texto}": "manda algo ao Felipe",
       "POST {acao:'restaurar_fila', ids}": "QUALQUER DIRETOR. Devolve à Fila de mensagens itens que foram dispensados (ids no formato fu-{jid}-{ultima_enviada_at}). Id que não está dispensado é ignorado. Não envia nada: o item só reaparece para envio manual. Responde { devolvidos }",
       "POST {acao:'dispensar_pendencia', chave, motivo, ate?}": "QUALQUER DIRETOR. Dispensa uma pendência (a chave vem em ?o=empresa, campo pendencias) com motivo obrigatório (sem motivo: 400); ate (AAAA-MM-DD) opcional: depois dessa data ela volta. Não apaga nada",
@@ -89,8 +92,9 @@ export async function GET(req: NextRequest) {
         "POST {acao:'lancar_despesa', chaveIdempotencia, fornecedorId, descricao, valor, dataVencimento, dataPagamento, status:'pago'|'pendente', rateio:[{loteNumero | loteId, valor}]}": "SÓ A CHAVE DO CTO (CFO e as outras recebem 403; o CFO só confere por leitura em ?o=financeiro). Lança UMA despesa (total em valor, reais) rateada por lote: cada item do rateio leva a fatia do lote (> 0, no máximo 2 casas); a soma tem de ser igual ao total, comparada em centavos (senão 400 e nada é gravado; o residual não é acertado). Lote repetido: 400; lote ou fornecedor inexistente: 404. Grava uma linha por lote com a fatia e um id de grupo (nunca o total em cada lote): custo direto, a pagar, caixa e DRE contam o total uma vez. chaveIdempotencia obrigatória (400 sem): a mesma chave com o mesmo payload devolve o resultado original sem duplicar; com payload diferente: 409. status 'pago' é só baixa no livro (dataPagamento opcional, padrão = dataVencimento): não dispara pagamento, não chama Asaas, Pluggy nem banco. Registra quem, quando (Brasília) e o payload. Resposta: { ok, resultado, despesa, rateio, registro }",
         "POST {acao:'renomear_fornecedor', id, nome}": "SÓ A CHAVE DO CTO (as outras, inclusive a do CFO, recebem 403). Troca só o nome exibido do fornecedor (AppConfig.fornecedores); o id e os vínculos continuam. id inexistente: 404; nome vazio: 400. Registra quem, quando (Brasília), id, nome anterior e novo. Resposta: { ok, resultado, fornecedor, registro }",
       } : {}),
+      "POST {acao:'mover_card', numero | loteNumero, coluna, motivo}": "QUALQUER DIRETOR para colunas 2 a 8 e para 10 (Perdido, mesmo efeito do X do card); coluna 9 (Entregue) SÓ CTO e COO (as outras: 403, nada é gravado). Avança um pedido de etapa na produção. numero (ORC-...) ou loteNumero (move os cards do lote); coluna de 2 (Arte/Dieline) a 8 (Expedição); motivo obrigatório (até 300 caracteres). Só avança (destino maior que a coluna atual) e só de cards já Fechados (coluna 1 em diante); nunca volta nem vai a 0: 400 com o motivo e nada é alterado. coluna 9 (Entregue) e coluna 10 (Perdido) exigem motivo e valem para card em andamento (1 a 8); Perdido grava em motivoPerdido e devolve também registro (quem, quando em Brasília, numero/lote, de, para, motivo). Só muda a coluna (preço, quantidade, sinal e opcoes ficam como estão). Registra no Tracking quem moveu (seu nome), a etapa de destino e o motivo. Não manda mensagem nem e-mail ao cliente, não mexe em cobrança, pagamento nem a receber e não apaga nada. Resposta: { ok, resultado, movidos: [{numero, de, para}] }",
+      ...(podeRegistrarMovimento(diretor) ? { "POST {acao:'registrar_movimento', operacao:'receber'|'enviar', id | loteNumero | pedidoKey, etapa, fornecedorId, servicos, enviadoEm, recebidoEm, prazoPrevisto, pedidoLabel}": "SÓ AS CHAVES DO CTO E DO COO (as outras: 403 e nada é gravado). Grava só em AppConfig.producao.movimentos (não muda a coluna do card nem o Tracking; para mover o card use mover_card). receber: fecha um movimento aberto com recebidoEm (data real AAAA-MM-DD); identifique por id ou por loteNumero/pedidoKey + etapa; mesma data de novo devolve o resultado sem alterar; data diferente num movimento já fechado: 409; inexistente: 404. enviar: abre movimento novo com loteNumero ou pedidoKey, fornecedorId (existente e ativo), etapa (arte|impressao|acabamento|corteVinco|colagem|outro), servicos, enviadoEm (data real) e prazoPrevisto opcional; sem prazoPrevisto, calcula em dias úteis pelo prazoDias cadastral do fornecedor (PREVISÃO cadastral, não data combinada nem confirmada); já existindo movimento aberto da mesma etapa no pedido: 409. Não manda WhatsApp, e-mail nem aviso a cliente ou fornecedor. Registra quem, quando (Brasília) e o payload. Resposta: { ok, resultado, movimento, registro }" } : { "POST {acao:'registrar_movimento'}": "SÓ AS CHAVES DO CTO E DO COO (as outras recebem 403): abre e fecha movimento de fornecedor" }),
       ...(comerciaisDoDiretor(diretor).length ? { "POST {acao:'ordenar_funcionario', funcionario:'atendente'|'followup'|'reativacao', cliente | jid, ordem}": "SÓ CCO e CMO (as outras recebem 403). O agente do Comercial escreve a mensagem para UM lead com o histórico do WhatsApp; REGRA (25/11): só 'cliente' (quem já comprou, nível A, B ou C) precisa do Aprovo do Felipe. Para LEAD (nunca comprou; cadastro sem compra e orçamento aberto não contam) a mensagem SAI DIRETO pelo agente indicado, só com o agente ligado e dentro do horário dele (senão 409 'fora do horário do agente', nada é criado), no máximo 20 envios diretos por dia por diretor (a 21ª volta 429). Cliente A, B, C ou nível 'indefinido' (já comprou sem curva, compra antiga, só digital, ligação fraca com quem comprou, erro de leitura) vai para a fila do Aprovo, no máximo 20 esperando por diretor (a 21ª volta 429). Texto que promete orçamento sem link real e Felipe escrevendo na conversa também vão para a fila. GRÁFICA DO PROSPECTOR (telefone em prospectos_parceiros, nível lead) NÃO passa pelo Aprovo (regra de 26/11), com a chave ligada ou desligada: sai direto (destino 'enviado_direto'), mesmo sem conversa anterior, só de segunda a sexta das 8h às 20h (senão 409), prospecto excluído (opt_out ou descartado) volta 409 e nada sai, com espaçamento de alguns segundos entre envios, e não conta nos 20 diretos de lead. CHAVE `aprovoObrigatorio` (AppConfig, padrão false): com aprovoObrigatorio=false a mensagem SAI DIRETO pelo funcionário indicado também para cliente A, B, C e indefinido (e para Cobrança, Follow-up e Reativação), com as travas de horário do agente, exclusão, limite diário por diretor e espaçamento; destino 'enviado_direto', motivo 'aprovo_desligado'. Nesse modo, o que iria para a fila volta 409 com o motivo e nada é criado (texto que promete orçamento sem link real, Felipe na conversa), e todo valor em R$ que fale de saldo ou falta pagar tem de bater ao centavo com o a receber do pedido lido na hora (o mesmo de ?o=detalhe&area=financeiro; divergiu: 409, nada sai). Cada envio direto e cada recusa ficam no histórico (aprovoDesligadoLog: quem mandou, agente, texto completo, data e hora). Com aprovoObrigatorio=true tudo volta à fila como antes Lead sem WhatsApp que não é prospecto: 404. Resposta: { ok, resultado, destino: 'enviado_direto'|'fila_aprovo', motivo, nivel, id }; leia o nível antes em ?o=perto ou ?o=detalhe&area=comercial" } : {}),
-      "POST {acao:'mover_card', numero | loteNumero, coluna, motivo}": "QUALQUER DIRETOR. Avança um pedido de etapa na produção. numero (ORC-...) ou loteNumero (move os cards do lote); coluna de 2 (Arte/Dieline) a 8 (Expedição); motivo obrigatório (até 300 caracteres). Só avança (destino maior que a coluna atual) e só de cards já Fechados (coluna 1 em diante); nunca volta, nunca vai a 0, 9 (Entregue) ou 10 (Perdido): 400 com o motivo e nada é alterado. Só muda a coluna (preço, quantidade, sinal e opcoes ficam como estão). Registra no Tracking quem moveu (seu nome) e o motivo. Não manda mensagem nem e-mail ao cliente. Resposta: { ok, resultado, movidos: [{numero, de, para}] }",
       "POST {acao:'gravar_digital', id, situacaoArte?, prazoEntrega?, arteAprovadaEm?, motivo}": "QUALQUER DIRETOR (arteAprovadaEm: só CTO e COO). Grava no pedido Digital (id DIG-0000) só a situação da arte (sem arte | enviada | ajustes pedidos | aprovada | prova autorizada) e/ou o prazo de entrega (YYYY-MM-DD; vazio limpa e volta a 'a confirmar'). arteAprovadaEm (opcional): instante ISO com fuso, ex. 2026-11-13T14:00:00.000Z, no passado e não anterior à criação do pedido; é a data de que o acompanhamento parte para prever a entrega (use nos pedidos cuja arte foi aprovada no WhatsApp antes do gravador automático); outras chaves recebem 403 e nada é gravado. Informe ao menos um dos três; motivo obrigatório (até 300 caracteres). Registra no pedido quem gravou (seu nome), quando (Brasília), o motivo e o valor anterior de arteAprovadaEm (null se não havia). Não mexe em pagamento, status, custo nem mensagem, e não manda nada ao cliente. 400 com o motivo e nada alterado se algo estiver inválido; 403 se arteAprovadaEm vier de quem não é CTO/COO; 404 se o pedido não existe. Resposta: { ok, id, situacaoArte, prazoEntrega, arteAprovadaEm }",
       "POST {acao:'cadastrar_fornecedor', nome, celular, contato?, servicos?, prazo?, obs?}": "SÓ A CHAVE DO COO (as outras recebem 403). Cria UM fornecedor novo, ativo, em AppConfig.producao.fornecedores (id f-...). nome e celular obrigatórios (400 sem); celular brasileiro com DDD, normalizado para E.164 (+55...). servicos (opcional) é um objeto com as chaves impressao, verniz, corte_vinco, colagem, hot_stamping, laminacao, cada uma { tipo: acerto_milheiro|fixo_chapa|por_folha|por_m2|por_unidade|por_trabalho, valor?, acerto?, milheiro?, precosPorTipo?, orcarPorPedido? } (preço e acerto em reais), o mesmo formato do cadastro de /parceiros; prazo (opcional) em dias, inteiro de 1 a 365 (padrão 5); contato e obs opcionais. Se já existe fornecedor com o mesmo celular, não duplica: devolve o existente (criado:false) e não altera nada. Não edita nem apaga fornecedor existente e não envia mensagem a ninguém. Registra quem criou e quando (AppConfig.fornecedoresCadastradosPorta). Resposta: { ok, resultado, criado, id, fornecedor, registro }",
       "POST {acao:'cancelar_ordem', id}": "QUALQUER DIRETOR. Cancela uma ordem SUA (id do cartão, devolvido por ordenar_funcionario) que ainda está esperando o Aprovo (status aguardando). Só marca como cancelada (canceladoPor, canceladoEm): nunca apaga nada e nada é enviado. Ordem de outro diretor ou que não existe: 404; já enviada, descartada, com erro ou cancelada: 409. A tela da diretoria mostra 'Cancelada' e não oferece o Aprovo. Resposta: { ok, resultado, id }",
@@ -140,6 +144,12 @@ export async function GET(req: NextRequest) {
   }
 
   if (o === "pendencias_felipe") return NextResponse.json(await leituraParaDiretor())
+
+  if (o === "facas") {
+    const l = await lerFacasExterno()
+    return NextResponse.json(l.corpo, { status: l.status })
+  }
+
   if (o === "meta_ads") {
     if (diretor !== "cmo") return NextResponse.json({ erro: "A leitura da Meta Ads é só da CMO." }, { status: 403 })
     try { const l = await leituraMetaAdsComFunil(); return NextResponse.json({ ...l, campanhasParadas: await paradasParaLeitura(l.conta) }) }
@@ -180,6 +190,16 @@ export async function GET(req: NextRequest) {
     })
   }
 
+  // Comercial: a lista completa é lida agora (a foto guarda só o recorte de 7.000 caracteres) e paginada sem cortar item
+  if (o === "detalhe" && req.nextUrl.searchParams.get("area") === "comercial") {
+    const { montarHoje } = await import("@/app/lib/hojeServidor")
+    const hoje = await montarHoje().catch(() => null)
+    if (!hoje) return NextResponse.json({ erro: "Não consegui montar a lista comercial agora. Tente de novo." }, { status: 503 })
+    const l = lerComercial(hoje, { pagina: req.nextUrl.searchParams.get("pagina"), jid: req.nextUrl.searchParams.get("jid") })
+    if (l.status !== 200) return NextResponse.json(l.corpo, { status: l.status })
+    return NextResponse.json({ ...l.corpo, niveisDosLeads: await niveisDosLeads(JSON.stringify(l.corpo.itens)).catch(() => []) })
+  }
+
   const foto = await fotoRapida()
   after(aquecerFoto)
   if (o === "detalhe") {
@@ -190,7 +210,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ area, ...l.corpo }, { status: l.status })
     }
     if (!AREAS.includes(area)) return NextResponse.json({ erro: `Área: ${AREAS.join(", ")}` }, { status: 400 })
-    return NextResponse.json({ area, em: hora(foto.em), dados: foto.detalhes[area], ...(area === "marketing" ? { campanhasParadas: await paradasParaLeitura() } : {}), ...(area === "comercial" ? { niveisDosLeads: await niveisDosLeads(foto.detalhes.comercial) } : {}), ...(area === "producao" ? { esperandoAEnyla24h: await lerEsperandoAEnyla() } : {}) })
+    return NextResponse.json({ area, em: hora(foto.em), dados: area === "producao" ? await producaoAtual(foto) : foto.detalhes[area], ...(area === "marketing" ? { campanhasParadas: await paradasParaLeitura() } : {}), ...(area === "comercial" ? { niveisDosLeads: await niveisDosLeads(foto.detalhes.comercial) } : {}), ...(area === "producao" ? { esperandoAEnyla24h: await lerEsperandoAEnyla() } : {}) })
   }
   if (o === "empresa") {
     const [planos, cfg] = await Promise.all([lerPlanos(), lerCampos<{ conhecimentoDiretoria?: Partial<Record<string, LicaoDiretor[]>> }>(["conhecimentoDiretoria"])])
@@ -198,7 +218,7 @@ export async function GET(req: NextRequest) {
     const meu = blocos.find(b => b.includes(`, ${info.cargo} (`)) ?? ""
     const licoes = (cfg.conhecimentoDiretoria?.[diretor] ?? []).slice(0, 40).map(l => l.texto)
     return NextResponse.json({
-      numerosDe: hora(foto.em), norte: foto.norte, suaArea: meu, detalheDaSuaArea: foto.detalhes[MINHA_AREA[diretor]] ?? "",
+      numerosDe: hora(foto.em), norte: foto.norte, suaArea: meu, detalheDaSuaArea: MINHA_AREA[diretor] === "producao" ? await producaoAtual(foto) : foto.detalhes[MINHA_AREA[diretor]] ?? "",
       seuPlano: planos[diretor] ?? null, oQueOFelipeEnsinou: licoes, equipe: foto.equipe, ferramentasDoSistema: foto.ferramentasTxt,
       resultados: foto.resultados, cultura: foto.cultura, funcionarios: [...foto.exec, ...comerciaisDoDiretor(diretor)].map(f => ({ id: f.id, nome: f.nome })),
       ...await tarefasDoDiretor(diretor),
@@ -296,7 +316,14 @@ export async function POST(req: NextRequest) {
     msg = { id: novoId(), de: "diretor", texto: r.resultado, em: new Date().toISOString(), nuvem: true }
     await gravarConversa(diretor, [...await lerConversa(diretor), msg])
     after(() => { renovarFoto().catch(() => null) })
-    return NextResponse.json({ ok: true, resultado: r.resultado, movidos: r.movidos })
+    return NextResponse.json({ ok: true, resultado: r.resultado, movidos: r.movidos, ...(r.registro ? { registro: r.registro } : {}) })
+  } else if (b.acao === "registrar_movimento") {
+    if (!podeRegistrarMovimento(diretor)) return NextResponse.json({ erro: "registrar_movimento é só para as chaves do CTO e do COO." }, { status: 403 })
+    const r = await registrarMovimentoExterno(diretor, b)
+    if (!r.ok) return NextResponse.json({ erro: r.erro }, { status: r.status })
+    msg = { id: novoId(), de: "diretor", texto: r.resultado, em: new Date().toISOString(), nuvem: true }
+    await gravarConversa(diretor, [...await lerConversa(diretor), msg])
+    return NextResponse.json({ ok: true, resultado: r.resultado, movimento: r.movimento, registro: r.registro, ...(r.prazoPrevistoCadastral ? { prazoPrevistoCadastral: true } : {}) })
   } else if (b.acao === "gravar_digital") {
     const r = await gravarDigitalExterno(diretor, b)
     if (!r.ok) return NextResponse.json({ erro: r.erro }, { status: r.status })
@@ -328,7 +355,7 @@ export async function POST(req: NextRequest) {
       await gravarConversa(diretor, [...await lerConversa(diretor), msg])
       return NextResponse.json({ ok: true, resultado: saida, destino: r.destino, motivo: r.motivo, nivel: r.nivel, id: r.acao.id })
     }
-  } else return NextResponse.json({ erro: `acao: relatar, importar_prospectos, lancar_despesa, renomear_fornecedor, mover_card, gravar_digital, mensagem_fornecedor, cadastrar_fornecedor, cancelar_ordem, tarefa_felipe, pendencia_felipe, dispensar_pendencia, reabrir_pendencia, restaurar_fila, ${FERRAMENTAS.join(", ")}` }, { status: 400 })
+  } else return NextResponse.json({ erro: `acao: relatar, importar_prospectos, lancar_despesa, renomear_fornecedor, mover_card, registrar_movimento, gravar_digital, mensagem_fornecedor, cadastrar_fornecedor, cancelar_ordem, tarefa_felipe, pendencia_felipe, dispensar_pendencia, reabrir_pendencia, restaurar_fila, ${FERRAMENTAS.join(", ")}` }, { status: 400 })
   await gravarConversa(diretor, [...await lerConversa(diretor), msg])
   return NextResponse.json({ ok: true, resultado: saida })
 }
