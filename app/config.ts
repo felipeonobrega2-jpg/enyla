@@ -27,6 +27,8 @@ export type CategoriaFinanceira = {
   nome: string
   subcategorias?: string[]
   ativa?: boolean   // omitido = ativa; desativar põe false e a categoria continua na lista
+  neutra?: boolean  // true = não é receita, despesa nem faturamento (ex.: Ajuste neutro, Transferência entre contas próprias); fica fora dos totais e do DRE
+  natureza?: "entrada-nao-receita"  // dinheiro que entra mas não é receita (ex.: Aporte do Felipe): conta no caixa e no saldo, fica fora da DRE e do recebido do mês
 }
 
 export type ContaBancaria = {
@@ -98,12 +100,15 @@ export type Configuracoes = {
   locaisRetirada?: import("./lib/frete").LocalRetirada[]   // de onde a Lalamove retira (gráfica, fornecedores)
   enderecosClientes?: Record<string, import("./lib/frete").Endereco & { recebedor?: string; telefone?: string }>  // entrega salva por cliente (gravado pelo servidor)
   pluggy?: import("./lib/bancoServidor").ConfigPluggy        // bancos conectados (Item ID), data de corte, modo automático
+  bankFeedSource?: "pluggy" | "openi"                        // de onde vem o extrato bancário (padrão: pluggy)
+  contasDoBanco?: import("./lib/banco").ContasDoBanco        // conta do banco → conta do cadastro (gravado pelo servidor)
   pluggyStatus?: import("./lib/bancoServidor").StatusPluggy  // última sincronização (gravado pelo servidor)
   regrasBanco?: import("./lib/banco").RegraBanco[]           // aprendidas com as suas correções (gravado pelo servidor)
   guiaAtendimento?: string                                 // como você conversa: a IA lê antes de sugerir mensagens
   filtroLeads?: string                                     // quem é ICP e como filtrar os leads: o agente lê antes de responder
   agenteAuto?: import("./lib/agenteLeads").AgenteAuto      // modo automático do agente de leads
   avisosPedido?: Record<string, import("./lib/filaMensagens").AvisoPedido>  // último aviso de produção mandado por pedido
+  filaRestaurados?: { ids: string[]; por: string; em: string }[]      // quem devolveu itens dispensados à fila e quando (só o servidor grava)
   filaDispensados?: Record<string, string>                 // itens da fila já enviados/dispensados (id → quando)
   ideias?: Ideia[]                                         // anotações para implementar depois
   digital?: { arte: number; margem: number; prazoPadraoDiasUteis?: number | null }               // impressão digital (Villa): preço = custo + arte + margem, por pedido
