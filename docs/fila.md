@@ -65,8 +65,11 @@ Fila única, compartilhada entre o Diego (CTO, código construído pelo Claude C
 | 49 | Perfil diretor: login por usuário (admin/diretor), 7 interruptores de bloqueio desligados por padrão, auditoria (quem, quando, antes e depois) e tela de administração | Felipe (Aprovo 26/11/2026, 6h26 e 6h28) | — | — | Claude Code | **aprovado pelo Felipe** (cobre construir e juntar); migration aditiva `20261129_usuarios_acesso.sql` roda no SQL Editor | (PR da issue #214) |
 | 50 | Acompanhamento Digital usa prazo e arte gravados (`gravar_digital`) e guarda todas as edições (`edicoesAcomp`) | Felipe | urgente | — | Claude Code | não | (PR da issue #230) |
 | 51 | Porta externa: `acao=importar_prospectos` e ordem direta a gráfica do Prospector, sem Aprovo, só 8h–20h e fora da exclusão (regra do Felipe de 26/11/2026, 9h44; 1º PR da issue #242; verificar_whatsapp, responder_prospecto e decidir_cadastro_parceiro vêm depois) | CCO | urgente | — | Claude Code | não | (PR da issue #242) |
+| 54 | Chave `aprovoObrigatorio` (padrão false): sem o Aprovo, a mensagem sai direto pelo funcionário, com as travas, conferência do a receber ao centavo e histórico (`aprovoDesligadoLog`) | Felipe (ordem de 26/11/2026, 9h44) | urgente | — | Claude Code | não (ordem do Felipe) | (PR da issue #244) |
 | 52 | `/parceiros`: nova capa da rede de gráficas parceiras, sem "embalagem" nos textos (só texto) | Felipe | — | — | Claude Code | não (só texto) | (PR da issue #241) |
 | 53 | Atendente responde sozinho, pela IA, as gráficas do Prospector (modo parceiro: sem orçamento, link `app.enyla.com.br/parceiros`, 3 perguntas sem resposta oficial vão ao Felipe, opt-out); troca o item 38 | Felipe (ordem de 26/11/2026: "tem que ser tudo automático") | urgente | — | Claude Code | não (CI e preview verdes, o Felipe junta) | (PR da issue #242, parte do Atendente) |
+| 54 | `/parceiros`: aceite obrigatório dos Termos de Parceria (versão 0.3, RASCUNHO, tabela `termos_parceria`), página `/parceiros/termos`, aceite por token para quem já cadastrou. Só exibe e grava; sem cobrança, desconto ou multa | Felipe | depois das #242 e #245 | — | Claude Code | não (texto final entra como nova versão no registro) | (PR da issue #256) |
+| 55 | Prospector: "Abriram" deixa de ficar zerado sem o webhook da Resend: pixel próprio de abertura no e-mail (`/api/prospector/o/[token]`) e aviso no painel quando falta `RESEND_WEBHOOK_SECRET`. Sem mexer na Resend nem na Vercel | Felipe | — | — | Claude Code | não | (PR da issue #212, comentário de 26/11/2026) |
 
 Os prazos dos itens 3, 4 e 5 vêm da decisão de 23/11/2026: as cinco ferramentas da diretoria até 11/12/2026. Os itens 1 e 2 vencem antes, em 30/11/2026.
 
@@ -348,7 +351,9 @@ O Felipe autorizou rodar os dois scripts em 24/11/2026, 8h33 (cerca de R$ 120).
 | 46 | Despesa em vários lotes: perguntar se o valor é o total (ratear por quantidade ou igual) ou o custo de cada lote, com prévia por lote. Não mexe em lançamentos antigos | Felipe | — | — | Claude Code | não | (PR da issue #161) |
 | 48 | Pós-venda acha o WhatsApp de pedido Digital (DIG-xxxx): pedido, cadastro, conversa; erro com motivo (`sem_jid`, `pedido_sem_jid`, `pedido_nao_encontrado`). Não muda o Aprovo | Felipe | — | — | Claude Code | não (correção de erro) | (PR da issue #206) |
 | 47 | Prospector: liberar primeiro contato (`PRIMEIRO_CONTATO_PAUSADO = false`, com a linha do link "Cadastrar minha gráfica") e limite de 10 primeiros contatos por dia útil. PR 0 da issue #208; o template novo com link de cadastro (A/B, lembrete, descadastro) vem em PR separado e troca a pausa para `false` | Felipe (issue #208) | urgente | antes do cron de 26/11 | Claude Code | não | (PR da issue #208) |
+| 48 | Prospector: limites por canal no AppConfig (WhatsApp 30/dia, e-mail 100/dia), janela 8h–20h e espaçamento sem rajada (WhatsApp 1 a cada 24 min; e-mail no máximo 25 a cada 30 min, cron a cada 2 min). Troca o limite fixo de 10 | Felipe (PR #212, comentário de 26/11/2026) | urgente | — | Claude Code | em andamento (PR aberto) | (PR deste ajuste) |
 | 49 | Página `/d/[id]`: datas em pt-BR (previsão de entrega) e fuso de Brasília; parte (a) da issue #205 (a parte (b), helper + doc + CI, vem em outro PR) | Felipe | urgente | — | Claude Code | não (só formatação) | (PR da issue #205) |
+| 50 | Orçamentos (Lista): colunas "dias parado" e "última resposta do cliente" e ordenação pelo mais parado (só exibição, sem migração) | CCO (issue #222) | — | — | Claude Code | não | (PR da issue #222) |
 
 ## 44. Porta externa: leitura de parceiros
 
@@ -364,11 +369,11 @@ O Felipe autorizou rodar os dois scripts em 24/11/2026, 8h33 (cerca de R$ 120).
 
 **Status:** Claude Code. **Aprovo:** pedido do Felipe na issue #236 (não envia nada). Aba "Dispensados" na Fila do WhatsApp com "Devolver à Fila" (um ou vários) e `POST /api/externo {acao:'restaurar_fila', ids}` (qualquer diretor, como o dispensar). Grava o mapa `filaDispensados` novo inteiro, sem as chaves devolvidas (por causa do `MANTER_SE_AUSENTE`), e registra autor e data em `filaRestaurados`. Id inexistente é ignorado. O dispensar da tela não guarda autor, então a lista mostra nome e data.
 
-## 53. Cadastro /parceiros: validação e cadastro incompleto (issue #252, acréscimo)
+## 55. Cadastro /parceiros: validação e cadastro incompleto (issue #252, acréscimo)
 
 **Status:** Claude Code. **Aprovo:** pedido do Felipe na issue #252. Sem migração. `textoEnchimento` barra nome, responsável, rua, bairro, cidade e "outro serviço" com menos de 3 letras, repetição, só números/símbolos ou palavra de teste. Equipamentos viram opções (`equipamentos`); `maquinas` fica como "outros". Consulta de CNPJ (BrasilAPI, `/api/parceiros/cnpj`) preenche razão social, nome e endereço vazios e mostra a situação; se cair, o cadastro segue. `faltaDoCadastro`/`comFalta` marcam cadastro sem o mínimo como incompleto na leitura (nada é gravado nem apagado); o Atendente do modo parceiro pede só esses itens, sem link, e a etapa só vai a `cadastrou` quando completo. Nunca aprova. Código em `app/lib/parceiros.ts`, `cnpjConsulta.ts`, `atendenteParceiro.ts`; testes em `tests/parceiros.test.ts`, `cnpjConsulta.test.ts`, `atendenteParceiro.test.ts`.
 
-## 54. Parceiros: origem do cadastro e formulário por tipo (issue #252, comentário de 26/11/2026)
+## 56. Parceiros: origem do cadastro e formulário por tipo (issue #252, comentário de 26/11/2026)
 
 **Status:** Claude Code. **Aprovo:** não (pedido do Felipe). **PR:** da issue #252. Sem migração.
 
@@ -377,6 +382,37 @@ O Felipe autorizou rodar os dois scripts em 24/11/2026, 8h33 (cerca de R$ 120).
 **Correção retroativa.** `POST /api/parceiros/origem` (só a equipe, atrás do login), `{ "simular": true }` só conta. Só acrescenta origem e `prospectoId`, anda o funil e não apaga nem troca nada; cadastro recusado ganha a origem mas não move o funil.
 
 **Formulário por tipo.** Primeira etapa "O que vocês fazem?" (impressão, acabamento, manuseio, montagem, outro tipo; mais de um). Formato máximo, acerto e milheiro só para impressão. Acabamento, manuseio e montagem pedem valor por unidade ou por hora, prazo médio e se buscam e entregam; serviços novos `manuseio` e `montagem`. O espaço do exemplo de cadastro fica ao lado dos campos (telas largas); o texto do marketing entra em `app/lib/exemploCadastro.ts`. Testes em `tests/parceirosPorTipo.test.ts`.
+## 53. Prospector: cadastro de parceiro pela conversa do WhatsApp (issue #252)
+
+**Status:** Claude Code. **Aprovo:** não (não envia nada novo; só extrai e grava). No modo parceiro, o que a gráfica escreve ou manda (texto, imagem, PDF) vira **rascunho de cadastro** em `cadastrosParceiros` (`origem: "prospector"`, `prospectoId`, `faltando`, `status: "novo"`), um por prospecto, anexos no mesmo bucket do formulário. A resposta confirma o que entendeu e pergunta só 1 a 2 itens do que falta. Completo: aviso ao Felipe, etapa `cadastrou` e linha no `historico_etapas`. A IA nunca aprova (`mudarStatus` é só do Felipe); o rascunho incompleto não conta como "já cadastrou". Preços dos cenários-exemplo e o aceite não bloqueiam a conclusão (o Felipe pede na análise). Código: `app/lib/rascunhoParceiro.ts`, `app/lib/atendenteParceiro.ts`. Teste: `tests/rascunhoParceiro.test.ts`.
+
+## 54. Aprovo desligado: chave `aprovoObrigatorio` (issue #244)
+
+**Status:** Claude Code. **Aprovo:** ordem do Felipe, 26/11/2026 9h44 ("tirem esse negócio de aprovo para tudo"). `AppConfig.aprovoObrigatorio` (padrão `false`): desligada, o que ia para a fila do Aprovo sai direto pelo funcionário indicado (`ordenar_funcionario` para A, B, C e indefinido, funcionários do quadro como a Cobrança). Mantém horário do agente, contato descartado, limite diário por diretor, espaçamento do envio e a trava do orçamento sem link (409 com o motivo, em vez de fila). Trava de valor: todo R$ que fale de saldo ou falta pagar (todos, na Cobrança) tem de bater ao centavo com o "a receber" do pedido lido na hora (o mesmo de `?o=detalhe&area=financeiro`); divergiu: 409 e nada sai. Cada envio direto e cada recusa vão para `aprovoDesligadoLog` (quem mandou, agente, texto completo, data e hora; `destino: 'enviado_direto'`, `motivo: 'aprovo_desligado'`). Ligada (`true`), tudo como antes. Fila e cartões antigos ficam. Testes: `tests/aprovoDesligado.test.ts`, `tests/ordemDiretaLead.test.ts` (chave ligada).
+
 ## 52. Parceira sem preço fixo: modo `tabela` / `orcamento_por_pedido` (issue #252)
 
 **Status:** Claude Code. **Aprovo:** decisão do Felipe na issue #252. Só registro e texto; a distribuição e o aviso de pedido às parceiras ficam para um PR seguinte. `modoDaParceira` (`app/lib/parceiros.ts`) grava `modo` no cadastro: `tabela` se todo serviço tem preço e prazo médio; senão `orcamento_por_pedido`. No modo parceiro do Atendente (`atendenteParceiro.ts`), se a gráfica diz que não tem preço fixo, a IA explica a prioridade de quem cadastra preço e prazo, pergunta se ela passa um preço de referência e o prazo médio, e o histórico do prospecto registra `modo_parceira`. Nunca cita valor da ENYLA nem promete volume. Testes em `tests/parceiros.test.ts` e `tests/atendenteParceiro.test.ts`.
+
+## 54. Termos de Parceria (issue #256)
+
+**Status:** Claude Code. **Aprovo:** não. **PR:** da issue #256.
+
+**Feito.** Caixa obrigatória no `/parceiros` (inclui `?o=prospector`); `/parceiros/termos` lê `termos_parceria` (migração aditiva `20261201_termos_parceria.sql`, versão 0.3 RASCUNHO; o item 1 usa a lista de serviços do formulário); aceite gravado no cadastro (`termosVersao`, `termosAceitosEm`, `termosIp`, `termosUserAgent`); cadastro sem aceite é `pendente_termos`; aceite pelo link `/parceiros/termos?aceite=1&t=<token>`. Nenhuma mensagem é enviada.
+
+**Regra para o PR de distribuição de pedidos (#252).** `podeReceberPedido` (`app/lib/termosParceria.ts`): só parceira cadastrada via `/parceiros` sem aceite fica sem pedido novo. Fornecedor em operação e pedido já em produção nunca são bloqueados (só pendência visível).
+
+**Regra para o mesmo PR: ordem de serviço.** A ordem de serviço enviada à parceira NUNCA inclui nome, telefone, e-mail, endereço ou CNPJ do cliente final: só o código do pedido ENYLA e o necessário para o serviço. O PR da distribuição deve ter teste que barra esses campos (lista em `CAMPOS_PROIBIDOS_NA_ORDEM`).
+| 55 | Prospector: com o modo parceiro desligado, a 1ª resposta da gráfica recebe uma mensagem fixa (sem IA) com `https://app.enyla.com.br/parceiros` e os termos; uma vez, 8h–20h, sem opt-out, nunca cliente A/B/C | Felipe (26/11/2026) | — | — | Claude Code | não | (PR da issue #242) |
+| 56 | Prospector: cron de `/api/prospector/enviar` a cada minuto (`* 11-22 * * 1-5`); espaçamento de 72 s mantido | Felipe (26/11/2026) | — | — | Claude Code | não | (PR da issue #262) |
+| 57 | Parceiros: `paraFornecedor` leva cada serviço do cadastro para `servicos` do motor (RegraCobranca) e reprocessa os aprovados (`POST /api/parceiros {acao:"reprocessar_aprovados"}`); transporte nunca vira frete | Felipe (26/11/2026) | — | — | Claude Code | não | (PR da issue #242) |
+| 58 | Porta externa: `acao=cadastrar_fornecedor` (só COO): cria fornecedor novo e ativo em `producao.fornecedores`; mesmo celular devolve o existente; não edita, não apaga, não envia | Felipe (issue #269) | urgente | hoje | Claude Code | não | (PR da issue #269) |
+| 59 | Porta externa: `mensagem_fornecedor` procura o id em `fornecedores` e depois em `producao.fornecedores`; resto igual, sem migração | Felipe (issue #271) | urgente | antes das 8h | Claude Code | não | (PR da issue #271) |
+| 60 | Prospector: envio a cada 30 min (8h–20h, seg–sex), teto por execução configurável (`MAX_EMAILS_POR_EXECUCAO`, padrão 4) e marca no agendador | Felipe (Aprovo agendador, 26/11/2026, 21h09) | — | — | Claude Code | não (aprovado) | (PR da issue #278) |
+| 61 | Cartão: trocar InfinitePay por Mercado Pago (aprovação do Offset e pedido Digital) | Felipe (urgente, 27/11/2026) | — | — | Claude Code | não (pedido do Felipe) | (PR checkout-mercadopago) |
+| 62 | Orçamento: condição de pagamento (padrão 50/50 ou parcelas em % e dias, da aprovação ou da entrega) no PDF, mensagem, aprovação e A receber | Felipe (27/11/2026) | — | — | Claude Code | não (pedido do Felipe) | (PR condicao-pagamento) |
+| 43 | Extrato bancário pela Openi no lugar da Pluggy (chave `bankFeedSource`, padrão `pluggy`; webhook `/api/openi/webhook`) | Felipe | — | — | Claude Code | **NÃO JUNTAR sem o Aprovo do Felipe** (mexe em acesso bancário) | (PR da issue #275) |
+| 61 | Relatórios: categorias neutras (Ajuste neutro, Transferência entre contas próprias) fora de receita, despesa e faturamento (marcação `neutra` na categoria; nome como alternativa) | Felipe (issue #280) | — | — | Claude Code | não | (PR da issue #280) |
+| 63 | Extrato Itaú pela Openi junto com a Pluggy (Santander): `OPENI_API_KEY` + `OPENI_CONTAS` ligam a Openi sem mexer em `bankFeedSource`; conta de cadastro criada sozinha para banco novo e `contasDoBanco` | Felipe (issue #286) | — | — | Claude Code | não (envs e webhook novo na Openi ficam com o Felipe) | (PR da issue #286) |
+| 64 | Pluggy: item do MeuPluggy que recusa o PATCH ("cant be updated") não marca banco parado; vale só a idade de `lastUpdatedAt` (36 h). Outros erros seguem marcando parado | Felipe (issue #293) | — | — | Claude Code | não | (PR da issue #293) |
+| 65 | DRE e recebido do mês excluem `entrada-nao-receita` (aporte); caixa e saldo seguem contando; linha "Aportes / entradas que não são receita" na DRE. Sem mudar dados | Felipe (issue #296) | — | — | Claude Code | não | (PR da issue #296) |

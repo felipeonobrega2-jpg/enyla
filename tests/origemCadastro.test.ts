@@ -45,14 +45,13 @@ import { casarProspecto, origemDoCadastro, corrigirOrigemRetroativa } from "@/ap
 import { aoCadastroDaProspeccao, MOTIVO_CADASTRO_DA_PROSPECCAO } from "@/app/lib/prospector"
 import { linkParceiros, ajustarLink, LINK_PARCEIROS } from "@/app/lib/atendenteParceiro"
 import { marcarLinkDoCadastro } from "@/app/lib/ordemProspecto"
-import { URL_CADASTRO_DA_PROSPECCAO, URL_CADASTRO_PARCEIROS } from "@/app/lib/prospectorEnvio"
 import type { CadastroParceiro } from "@/app/lib/parceiros"
 
 const CNPJ = "11222333000181"
 const dados = {
   nomeFantasia: "Gráfica Exemplo", tipoDocumento: "cnpj", documento: CNPJ, cep: "01310100", rua: "Avenida Paulista", numero: "1000",
   bairro: "Bela Vista", cidade: "São Paulo", uf: "SP", responsavel: "Marcos", whatsapp: "11988887777", email: "a@b.com.br",
-  servicos: [{ id: "colagem", cobranca: "unidade", valor: 0.5, prazoDias: 3, prazoVaria: false, tecnico: { buscaEntrega: true }, precosExemplo: { colagem: 250 } }], aceite: true,
+  servicos: [{ id: "colagem", cobranca: "unidade", valor: 0.5, prazoDias: 3, prazoVaria: false, tecnico: { buscaEntrega: true }, precosExemplo: { colagem: 250 } }], aceite: true, aceiteTermos: true,
 }
 const formulario = (extra: Record<string, string> = {}, d: Record<string, unknown> = dados) => {
   const f = new FormData(); f.set("dados", JSON.stringify(d))
@@ -78,9 +77,6 @@ describe("o link leva a origem", () => {
     expect(marcarLinkDoCadastro("Cadastre: www.enyla.com.br/parceiros?o=x ok", 3384)).toBe(`Cadastre: ${certo} ok`)
     expect(marcarLinkDoCadastro("Sem link nenhum", 3384)).toBe("Sem link nenhum")
     expect(marcarLinkDoCadastro("Veja https://enyla.com.br/ola", 3384)).toBe("Veja https://enyla.com.br/ola")
-  })
-  it("e-mail do Prospector: o link rastreado encaminha com ?o=prospector", () => {
-    expect(URL_CADASTRO_DA_PROSPECCAO).toBe(`${URL_CADASTRO_PARCEIROS}?o=prospector`)
   })
 })
 

@@ -8,7 +8,7 @@ import {
 } from "@/app/lib/parceiros"
 import { exemploDaEtapa, EXEMPLOS_CADASTRO } from "@/app/lib/exemploCadastro"
 
-const base = { nomeFantasia: "Gráfica Exemplo", tipoDocumento: "cnpj" as const, documento: "11222333000181", cep: "01310100", rua: "Avenida Paulista", numero: "1000", bairro: "Bela Vista", cidade: "São Paulo", uf: "SP", responsavel: "Marcos", whatsapp: "11988887777", email: "a@b.com.br", aceite: true }
+const base = { nomeFantasia: "Gráfica Exemplo", tipoDocumento: "cnpj" as const, documento: "11222333000181", cep: "01310100", rua: "Avenida Paulista", numero: "1000", bairro: "Bela Vista", cidade: "São Paulo", uf: "SP", responsavel: "Marcos", whatsapp: "11988887777", email: "a@b.com.br", aceite: true, aceiteTermos: true }
 const manu = (extra = {}) => ({ id: "manuseio" as const, cobranca: "unidade" as const, valor: 0.4, prazoDias: 2, prazoVaria: false, tecnico: { buscaEntrega: true }, ...extra })
 const imp = (extra = {}) => ({ id: "impressaoOffset" as const, cobranca: null, prazoDias: 3, prazoVaria: false, tecnico: { formatoMax: { l: 66, a: 96 } }, acerto: 300, valor: 120, ...extra })
 
