@@ -30,8 +30,28 @@ describe("digitaisEmProducao", () => {
   })
 })
 
+describe("campos novos", () => {
+  const ped = [
+    { id: "DIG-0010", nome: "Ana", briefing: { marca: "Aroma Viva" }, produto: "Caixa", quantidade: 200, status: "arte", sinalPagoEm: "2026-03-10", arteEnviadaEm: "2026-03-12T15:00:00.000Z" },
+    { id: "DIG-0011", nome: "Bia", empresa: "Bia Velas", quantidade: 100, status: "producao", sinalPagoEm: "2026-03-03", arteEnviadaEm: "2026-03-05", arteAprovadaEm: "2026-03-06" },
+    { id: "DIG-0012", nome: "Caio", status: "sinal_pago", sinalPagoEm: "2026-03-16" },
+    { id: "DIG-0013", nome: "Edu", status: "cancelado", sinalPagoEm: "2026-03-16" },
+  ]
+  const r = digitaisEmProducao(ped as never, hoje)
+  it("cancelado não aparece", () => expect(r.map(p => p.id)).toEqual(["DIG-0010", "DIG-0011", "DIG-0012"]))
+  it("numero, marca, sinal e entrega", () => {
+    expect(r[0]).toMatchObject({ numero: "DIG-0010", marca: "Aroma Viva", entregaPrevista: null })
+    expect(r[1]).toMatchObject({ marca: "Bia Velas", entregaPrevista: "2026-03-20" })
+    expect(r[2]).toMatchObject({ marca: null, arte: "pendente", arteEm: null })
+  })
+  it("arte enviada e aprovada com data", () => {
+    expect(r[0]).toMatchObject({ arte: "enviada", arteEm: "2026-03-12" })
+    expect(r[1]).toMatchObject({ arte: "aprovada", arteEm: "2026-03-06" })
+  })
+})
+
 describe("comDigital", () => {
-  it("junta ao JSON da produção e respeita 7000", () => {
+  it("junta ao JSON da produção e nunca omite pedido (mesmo acima de 7000)", () => {
     const base = JSON.stringify({ prazoMedioPorEtapa: {}, pedidos: [] })
     expect(JSON.parse(comDigital(base, pedidos as never, hoje)).digital.pedidos).toHaveLength(2)
     expect(comDigital(base, pedidos as never, hoje).length).toBeLessThanOrEqual(7000)
@@ -49,5 +69,16 @@ describe("comDigital", () => {
   })
   it("sem digitais devolve o JSON como veio", () => {
     expect(comDigital("{}", [], hoje)).toBe("{}")
+  })
+})
+
+describe("foto guardada", () => {
+  it("não fica velha depois de mudar a versão do código", async () => {
+    const { fotoValida } = await import("../app/lib/conversaDiretor")
+    const em = new Date().toISOString()
+    expect(fotoValida({ em, versao: "v1" }, "v1")).toBe(true)
+    expect(fotoValida({ em, versao: "v1" }, "v2")).toBe(false)
+    expect(fotoValida({ em }, "v2")).toBe(false)
+    expect(fotoValida({ em: "2026-01-01T00:00:00Z", versao: "v1" }, "v1")).toBe(false)
   })
 })
