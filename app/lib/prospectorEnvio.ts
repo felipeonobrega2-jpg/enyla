@@ -48,6 +48,8 @@ export type EnvioHistorico = {
   resendId?: string
   /** E-mail do primeiro contato: token aleatório do link rastreado (/api/prospector/r/[token]). Não tem dado do prospecto. */
   token?: string
+  /** Id da versão do texto (biblioteca prospectorTextos) usada neste envio. Ausente quando valeu o texto padrão do código. */
+  textoId?: string
   /** Último desfecho de entrega informado pela Resend. Não muda `status`: quem já saiu nunca é reenviado. */
   entrega?: "entregue" | "bounce"
   /** Primeira abertura (pixel) e primeiro clique (link), ISO. */
@@ -136,7 +138,7 @@ export const urlPixelAbertura = (token: string) => `${URL_BASE_APP}/api/prospect
 export const ASSUNTO_EMAIL = "Parceria ENYLA: serviços para gráficas"
 
 /** Texto fixo do primeiro contato (sem IA). O link é o do cadastro; no e-mail, é trocado pelo link rastreado. */
-const CORPO_PRIMEIRO = "Oi, tudo bem? Sou da ENYLA. A gente recebe pedidos de embalagens e impressos do Brasil todo e passa para gráficas parceiras os serviços que elas fazem. Se vocês pegam serviço de terceiro, o cadastro é gratuito e leva uns 5 minutos:"
+export const CORPO_PRIMEIRO = "Oi, tudo bem? Sou da ENYLA. A gente recebe pedidos de embalagens e impressos do Brasil todo e passa para gráficas parceiras os serviços que elas fazem. Se vocês pegam serviço de terceiro, o cadastro é gratuito e leva uns 5 minutos:"
 export const TEXTO_LEMBRETE = "Oi, tudo bem? Sou da ENYLA, falei com vocês há pouco. Só para saber se vocês pegam serviço de terceiro de outras gráficas."
 
 /** HTML do e-mail do primeiro contato: o link do texto vira o link rastreado (que redireciona ao destino com utm). Sem token, o link direto com utm. */
@@ -216,6 +218,7 @@ export function envioDe(x: unknown): EnvioHistorico | null {
   return {
     passo: e.passo, canal: e.canal, status: e.status, em: String(e.em ?? ""), ...(e.texto ? { texto: e.texto } : {}), ...(e.erro ? { erro: e.erro } : {}),
     ...(e.resendId ? { resendId: e.resendId } : {}), ...(e.token ? { token: e.token } : {}),
+    ...(typeof e.textoId === "string" && e.textoId ? { textoId: e.textoId } : {}),
     ...(e.entrega === "entregue" || e.entrega === "bounce" ? { entrega: e.entrega } : {}),
     ...(e.abriuEm ? { abriuEm: e.abriuEm } : {}), ...(e.cliqueEm ? { cliqueEm: e.cliqueEm } : {}),
   }
