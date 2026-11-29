@@ -104,6 +104,7 @@ export async function GET(req: NextRequest) {
     if (ie !== null && !["1", "true", "sim"].includes(ie)) return NextResponse.json({ erro: "incluirEstornados: 1 | true | sim" }, { status: 400 })
     const d = await carregarFinanceiro()
     return NextResponse.json({ lotes: custoPorLote(d.kanban, d.lancamentos, { lote: req.nextUrl.searchParams.get("lote") ?? undefined, incluirEstornados: ie !== null, categorias: d.cfg.categoriasDespesa }) })
+  }
 
   if (o === "financeiro") {
     if (diretor !== "cfo") return NextResponse.json({ erro: "?o=financeiro é só para a chave do CFO." }, { status: 403 })
