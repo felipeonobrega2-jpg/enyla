@@ -1,4 +1,5 @@
 import { PainelView } from "../../app/components/PainelView"
+import { CondicaoPagamentoCampo } from "../../app/components/CondicaoPagamentoCampo"
 import { Esqueleto } from "../../app/components/ds"
 import { FornecedoresView } from "../../app/components/FornecedoresView"
 import { GrandesNegociosCard } from "../../app/components/GrandesNegociosCard"
@@ -118,6 +119,9 @@ window.fetch = async (url: RequestInfo | URL, o?: RequestInit) => {
     { id: "1", atalho: "/m1", quando_usar: "Primeiro contato", corpo: "Olá, {{nome}}! Aqui é da Enyla Embalagens. Você está buscando embalagens para qual produto?", ativa: true, ordem: 1 },
     { id: "2", atalho: "/pix", quando_usar: "Cobrar sinal", corpo: "Oi {{nome}}! Segue sua página com o Pix: {{pagina_cliente}}", ativa: true, ordem: 2 },
     { id: "3", atalho: "/m4", quando_usar: "Lead frio", corpo: "Olá {{nome}}! Passando pra saber se ainda tem interesse nas embalagens.", ativa: false, ordem: 4 },
+  ]))
+  if (u.startsWith("/api/whatsapp/conversas?q=")) return new Response(JSON.stringify([
+    { jid: "99@s.whatsapp.net", nome: "Allison Pessoa - Similares", ultima_msg: "[audio]", ultima_at: new Date(Date.now() - 40 * 86_400_000).toISOString(), nao_lidas: 0, foto_url: null, ultima_recebida_at: new Date(Date.now() - 40 * 86_400_000).toISOString(), ultima_enviada_at: null, etiquetas: ["MQL"], status_lead: "mql", fechada_em: null },
   ]))
   if (u.startsWith("/api/whatsapp/conversas")) {
     const h = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString()
@@ -734,7 +738,7 @@ function Telas() {
     }
     case "pedidos": case "pedidos-escuro": case "pedidos-aberto": case "pedidos-aberto-escuro": case "pedidos-quadro-escuro": case "pedidos-visao-escuro":
       return <div style={{ minHeight: "100vh", padding: 24 }} className={escuro ? "" : "bg-[#f5f5f7]"}><PedidosUnificadoView isDark={escuro} kanban={dados.kanban} historico={dados.historico as never}
-        lancamentos={lancs} lotes={[]} onChamarFrete={() => {}} onMove={() => {}} onDelete={() => {}} onSetMotivo={() => {}} onFechamento={() => {}} onNovoLancamento={() => {}} onDetalhes={() => {}} /></div>
+        lancamentos={lancs} lotes={[]} onChamarFrete={() => {}} onMove={() => {}} onMarcarPerdido={() => {}} onSetMotivo={() => {}} onFechamento={() => {}} onNovoLancamento={() => {}} onDetalhes={() => {}} /></div>
     case "entregas": case "entregas-escuro": case "entregas-corrida": return <div style={{ height: "100vh" }}><EntregasView isDark={escuro} kanban={dados.kanban} lancamentos={lancs} clientes={[]}
       onLancamentos={() => {}} onRemoverLancamentos={() => {}} onSalvarLocais={() => {}}
       config={{ ...cfg, locaisRetirada: [{ id: "g", nome: "Gráfica", contato: "Alanno", telefone: "11999990000", endereco: { texto: "Rua Correia de Andrade, 50 · Brás · São Paulo - SP", lat: -23.5427, lng: -46.6199 } }],
@@ -750,7 +754,7 @@ function Telas() {
       return <div style={{ height: "100vh" }}><FilaMensagens kanban={kanban} lancamentos={lancs} onAvisado={() => {}} onDispensar={() => {}} onAbrirConversa={() => {}}
         conversas={[cv("1@lid", "Juliana", 5, 4), cv("2@lid", "rafael souza", 10, 8), cv("3@lid", "Bia Doces", 6, 3.5), cv("4@lid", "Maria Perfumes", 6, 5)]} /></div>
     }
-    case "whatsview": case "whatsview-espiar": return <div style={{ height: "100vh" }}><WhatsAppView onCriarCard={() => {}} kanban={dados.kanban} lancamentos={lancs} /></div>
+    case "whatsview": case "whatsview-espiar": case "whatsview-busca": return <div style={{ height: "100vh" }}><WhatsAppView onCriarCard={() => {}} kanban={dados.kanban} lancamentos={lancs} /></div>
     case "enviar": return <div style={{ height: "100vh" }}><EnviarWhatsapp envio={{ cliente: "Raniere Péricles", texto: "Olá! Tudo bem? Passando para saber se conseguiu ver a proposta ORC-2026-233. Ficou alguma dúvida sobre quantidade ou acabamento? Posso te ajudar a escolher." }} linkWhatsapp="https://wa.me/" onFechar={() => {}} /></div>
     case "calibragem": return pagina(<CalibragemView kanban={dados.kanban} lancamentos={lancs} historico={dados.historico} config={cfg} onAtualizarConfig={setCfg} onDividir={() => {}} />)
     case "calibragem-correcoes": {
@@ -778,6 +782,12 @@ function Telas() {
       especificacoes: [], opcoes: [{ quantidade: 3000, preco: 6540, unitario: 2.18 }],
       pagamento: { total: 6540, sinal: 3270, pix: "#", pago: false, cartao: true, quantidade: 3000, entregaAte: "2026-12-04" },
     }} />
+    case "aprovar-condicao": return <AprovarClient numero="ORC-2026-002" token="x" proposta={{
+      nomeCliente: "Cliente Teste", sinalPct: 30, condicaoTexto: "30% na aprovação e 70% em 30 dias após a entrega", validaAte: "2099-12-31", vencida: false, jaAprovado: true,
+      especificacoes: [], opcoes: [{ quantidade: 3000, preco: 6540, unitario: 2.18 }],
+      pagamento: { total: 6540, sinal: 1962, pix: "#", pago: false, cartao: true, quantidade: 3000, entregaAte: "2026-12-04" },
+    }} />
+    case "condicao": return <CondicaoDemo />
     case "grandes": case "grandes-m": case "grandes-editar": return <div className="p-4 max-w-3xl"><GrandesNegociosCard onAbrirConversa={() => {}} /></div>
     case "fornecedores-receber": case "fornecedores-receber-m": return pagina(<FornecedoresView config={cfg} kanban={dados.kanban} lancamentos={lancs} historico={dados.historico} onSave={setCfg} />)
     case "esqueleto": return <div className="p-4 max-w-md space-y-3"><Esqueleto linhas={4} /><Esqueleto linhas={2} titulo={false} /></div>
@@ -873,4 +883,9 @@ function FolhasPdf({ lote = false, frete = false }: { lote?: boolean; frete?: bo
       {(folhas ?? []).map((f, i) => <img key={i} src={f.imagem} style={{ width: 718, background: "#fff", boxShadow: "0 2px 8px rgba(0,0,0,.2)" }} alt="" />)}
     </div>
   </div>
+}
+
+function CondicaoDemo() {
+  const [c, setC] = React.useState<import("../../app/lib/condicaoPagamento").CondicaoPagamento>({ tipo: "personalizada", parcelas: [{ pct: 30, dias: 0, base: "aprovacao" }, { pct: 40, dias: 30, base: "entrega" }, { pct: 20, dias: 60, base: "entrega" }] })
+  return <div className="p-6 max-w-xl bg-white"><p className="text-[11px] font-semibold uppercase tracking-wide text-[#898892] mb-2">Condição de pagamento</p><CondicaoPagamentoCampo valor={c} sinalPct={50} onChange={setC} /></div>
 }

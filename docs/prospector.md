@@ -79,7 +79,7 @@ curl -sS -m 300 -H "Authorization: Bearer $CRON_SECRET" https://<dominio-de-prod
 
 Código: `app/lib/prospectorEnvio.ts` (textos, horário, canais e recusa, tudo puro), `app/lib/prospectorEnvioServidor.ts` (Supabase, Evolution, Resend) e a rota `GET /api/prospector/enviar`. O texto está aprovado. **A chave `prospector_envio_ativo` (AppConfig) começa desligada** e nenhuma migração, seed ou teste a liga. Desligada, a rota devolve `{ ativo: false }` e não lê a base nem envia. Quem liga é o Felipe.
 
-**Agendamento e acesso.** `vercel.json`: `0 11-22 * * 1-5` (11h–22h UTC, 8h–19h em Brasília). A rota confere o horário de verdade: só segunda a sexta, das 8h às 20h (fim exclusivo) America/Sao_Paulo, e recusa fora disso mesmo que o cron dispare. Autenticação igual às outras rotas de cron (`CRON_SECRET` em Bearer, ou só o `User-Agent` `vercel-cron/`); liberada em `proxy.ts`. Sem secret novo.
+**Agendamento e acesso.** `vercel.json`: duas entradas no mesmo path, `0,30 11-22 * * 1-5` (8h00 a 19h30 em Brasília) e `0 23 * * 1-5` (20h00 em ponto; não se usa `*/30 11-23`, que dispararia 20h30). A rota confere o horário de verdade, em minutos no relógio de São Paulo: só segunda a sexta, das 8h00 às 20h00 em ponto (20h01 em diante é recusado), e recusa fora disso mesmo que o cron dispare. Autenticação igual às outras rotas de cron (`CRON_SECRET` em Bearer, ou só o `User-Agent` `vercel-cron/`); liberada em `proxy.ts`. Sem secret novo.
 
 **Canais.** E-mail pela Resend (`enviarEmail`), de `ENYLA Embalagens <parceiros@enyla.com.br>` e com Reply-To `felipeonobrega2@gmail.com`. O Reply-To vale só para o Prospector (parâmetro opcional `opcoes` de `enviarEmail`); as outras mensagens seguem com `EMAIL_RESPONDER_PARA`. WhatsApp pela instância Evolution que já existe (o número do atendimento), só para celular brasileiro com 9 dígitos depois do DDD. Quem tem os dois canais recebe os dois no mesmo dia, com o mesmo passo.
 
@@ -92,11 +92,15 @@ Código: `app/lib/prospectorEnvio.ts` (textos, horário, canais e recusa, tudo p
 
 Nada é apagado: quem não serve fica na base em `encontrado`, não vira `qualificado` e não é abordado. O motivo não é gravado no histórico (a tabela não tem campo de motivo e gravar a cada execução repetiria a linha); `motivoNaoQualifica` devolve o texto para quem quiser consultar. Quem já estava `qualificado` e cai numa regra também sai da fila de primeiro contato. Sem mensagem nova, cobrança ou chave.
 
-**Fila.** `qualificado`, em ordem de nota decrescente. Cota por canal (decisão do Felipe, 25/11/2026): **WhatsApp, no máximo 10 primeiros contatos por dia** (dia de São Paulo em que o envio saiu); **e-mail não tem teto diário**. Quem tem os dois canais: o e-mail sai mesmo com a cota do WhatsApp cheia; o WhatsApp só sai se ainda houver vaga (senão fica pendente para o próximo dia com vaga). Lembretes não entram na cota, mas só saem no mesmo horário.
+**Fila.** `qualificado`, em ordem de nota decrescente. Cota por canal (decisão do Felipe, 25/11/2026): **WhatsApp, no máximo 10 primeiros contatos por dia** (dia de São Paulo em que o envio saiu); **e-mail tem teto diário** (próximo parágrafo). Quem tem os dois canais: o e-mail sai mesmo com a cota do WhatsApp cheia; o WhatsApp só sai se ainda houver vaga (senão fica pendente para o próximo dia com vaga). Lembretes não entram na cota, mas só saem no mesmo horário.
 
-**Limite técnico por execução.** Sem teto diário não é um disparo só: cada execução manda no máximo `MAX_EMAILS_POR_EXECUCAO` (60) e-mails (primeiro contato e lembrete somados) e para depois de `ORCAMENTO_MS_POR_EXECUCAO` (90 s) dentro dos 120 s da rota (`maxDuration`). O restante sai no próximo cron (de hora em hora).
+**Limites por canal e espaçamento (26/11/2026, substitui o limite fixo de 10 por dia, o teto por env e o "e-mail sem teto" abaixo).** Os limites vivem no AppConfig: `prospector_limite_whatsapp_dia` (padrão **30** primeiros contatos por dia no WhatsApp; ausente, inválido ou 0 = padrão) e `prospector_limite_email_dia` (padrão **100** e-mails por dia, primeiro contato + lembrete; 0 = sem teto). A env `PROSPECTOR_TETO_EMAIL_DIA` deixou de valer. Com a Resend Free (100/dia, dividida com o transacional), baixe o valor do e-mail. Valem sempre: janela de 8h às 20h em dia útil, lista de exclusão (`opt_out`) e a trava contra envio duplicado. **Espaçamento, nunca em rajada:** cada canal só envia se já passou o espaçamento desde o último envio dele, lido do histórico do dia (vale entre execuções e dentro da mesma, e conta qualquer prospecto). WhatsApp: janela dividida pelo limite, ou seja, 1 a cada 24 minutos com 30 por dia. E-mail: no máximo 25 a cada 30 minutos, ou seja, 1 a cada 72 segundos. Para isso o cron de `/api/prospector/enviar` passou de hora em hora para a cada 2 minutos e depois para a cada minuto (`* 11-22 * * 1-5`, UTC): o espaçamento de 72 segundos segue valendo e impede rajada (no máximo 25 e-mails a cada 30 minutos).
 
-**Limite da Resend.** A API aceita, por padrão, 10 requisições por segundo por time (compartilhado entre todas as chaves). `enviarEmail` (`app/lib/email.ts`) espera 350 ms entre chamadas (~3 por segundo, para sobrar para o resto do sistema) e, em resposta 429, respeita o `Retry-After` (mínimo 0,5 s, máximo 10 s) e tenta de novo até 3 vezes no total. Não há teto diário de e-mail definido por nós.
+**Teto diário de e-mail (25/11/2026, valor e env substituídos pelo parágrafo acima).** A Resend Free dá 100 e-mails por dia (dia UTC) por time, e o transacional a cliente (proposta, aprovação, sinal, arte, rastreio) usa a mesma cota. O Prospector manda no máximo `PROSPECTOR_TETO_EMAIL_DIA` e-mails por dia (env da Vercel): vazio ou inválido = **80**; `0` = sem teto (plano pago). A conta é feita no banco a cada execução, somando em `historico_etapas` de todos os prospectos os envios de e-mail do Prospector (primeiro contato e lembrete, `enviado` ou `reservado`) do dia de São Paulo; a execução para quando `feitosHoje + nestaExecucao >= teto`. O cron roda das 11h às 22h UTC (8h às 19h em SP), janela em que o dia de SP e o dia UTC da Resend coincidem. **A reserva de 20 por dia é para o que não é prospecção:** e-mail transacional a cliente e respostas da diretoria a quem respondeu ao Prospector não contam no teto. Se a Resend responder 429 de cota (`daily_quota_exceeded` ou `monthly_quota_exceeded`), `enviarEmail` não retenta e devolve `cota: true`; o Prospector para o e-mail pelo resto do dia, e essa falha (inclusive as já gravadas com a mensagem de cota) **não conta** para `MAX_FALHAS_POR_CANAL`: o lead volta para a fila sem penalidade. 429 de rate limit continua sendo retentado. A resposta de `executarEnvio` traz `emailHoje`, `tetoEmailDia` e `motivoParada` (`teto_diario`, `cota_resend` ou `limite_execucao`).
+
+**Limite técnico por execução.** Sem teto diário não é um disparo só: cada execução manda no máximo `MAX_EMAILS_POR_EXECUCAO` e-mails (env `MAX_EMAILS_POR_EXECUCAO`; vazio, inválido ou 0 = padrão 4; 0 não é ilimitado) (primeiro contato e lembrete somados) e para depois de `ORCAMENTO_MS_POR_EXECUCAO` (90 s) dentro dos 120 s da rota (`maxDuration`). O restante sai no próximo cron (a cada 30 min). Toda execução (envio, teto, fora do horário, desligado, erro) marca a rotina `prospectorEnvio` no agendador, só com contagens e motivo de parada, nunca destinatário nem nome de gráfica.
+
+**Limite da Resend.** A API aceita, por padrão, 10 requisições por segundo por time (compartilhado entre todas as chaves). `enviarEmail` (`app/lib/email.ts`) espera 350 ms entre chamadas (~3 por segundo, para sobrar para o resto do sistema) e, em resposta 429, respeita o `Retry-After` (mínimo 0,5 s, máximo 10 s) e tenta de novo até 3 vezes no total. O teto diário do Prospector está no parágrafo acima.
 
 **Cadência.**
 
@@ -110,7 +114,7 @@ Nada é apagado: quem não serve fica na base em `encontrado`, não vira `qualif
 
 **Limitações.**
 
-- Resposta de e-mail cai no Gmail do Felipe (Reply-To). Não há leitor de Gmail: um "sim" ou "não" por e-mail **não para a cadência sozinho**. **Por isso o lembrete e o encerramento por falta de resposta estão suspensos para quem recebeu o primeiro contato por e-mail** (`LEMBRETE_EMAIL_ATIVO = false` em `app/lib/prospectorEnvio.ts`; nenhum canal recebe lembrete, e o prospecto não vai para `encerrado_sem_resposta`). Volta quando a entrada de e-mail existir. Quem foi abordado só por WhatsApp segue a cadência normal. O Felipe precisa olhar o Gmail e marcar o prospecto à mão (`respondeu` ou `opt_out`) enquanto não existir o leitor.
+- Resposta de e-mail: **entra no sistema quando a entrada está ligada**. O Resend recebe em `respostas.enyla.com.br` (inbound) e chama o webhook `POST /api/prospector/inbound` (evento `email.received`, assinatura Svix com `RESEND_WEBHOOK_SECRET`; o corpo vem de `GET /emails/receiving/{email_id}`). O remetente é casado com `prospectos_parceiros.email`; o texto fica em `prospectos_emails_recebidos` (único por `email_id`, então o retry não repete nada); recusa clara vira `descartado` + `opt_out`, senão `abordado` vira `respondeu` ("respondeu por e-mail"), e a cadência para. Não envia nada. Remetente sem prospecto só é registrado. **Ligar:** (1) rodar `supabase/migrations/20261126_prospectos_emails_recebidos.sql`; (2) no painel da Resend, criar o webhook para `https://app.enyla.com.br/api/prospector/inbound` (`email.received`) e gravar o signing secret na Vercel (Production) em `RESEND_WEBHOOK_SECRET`; (3) acrescentar o MX de `respostas` na Cloudflare, com o valor do painel da Resend; (4) só com a entrada verificada, preencher `PROSPECTOR_REPLY_TO` com `parceiros@respostas.enyla.com.br`. **Enquanto `PROSPECTOR_REPLY_TO` estiver vazia**, o Reply-To continua o Gmail do Felipe e a resposta de e-mail **não para a cadência sozinha**. Por isso o lembrete e o encerramento por falta de resposta continuam suspensos para quem recebeu o primeiro contato por e-mail (`LEMBRETE_EMAIL_ATIVO = false` em `app/lib/prospectorEnvio.ts`; o prospecto não vai para `encerrado_sem_resposta`). Quem foi abordado só por WhatsApp segue a cadência normal. Enquanto isso, o Felipe olha o Gmail e marca à mão (`respondeu` ou `opt_out`). A flag só deve voltar a `true` com a entrada verificada.
 - Resposta por WhatsApp de um contato que chega com `jid` `@lid` (sem o número) não é casada com o prospecto.
 - A tela do funil conta só as etapas antigas; `respondeu` e `encerrado_sem_resposta` ainda não aparecem nela.
 - O agente de atendimento que já existe continua tratando as conversas que entram. Este PR não muda isso.
@@ -118,19 +122,17 @@ Nada é apagado: quem não serve fica na base em `encontrado`, não vira `qualif
 **Migração.** `supabase/migrations/20261125_prospectos_envio_etapas.sql`: solta e recria a constraint de etapa com `respondeu` e `encerrado_sem_resposta`. Só aditiva, sem apagar nem alterar dado. O Felipe roda uma vez no SQL Editor **antes** de ligar a chave.
 
 ### Textos finais
-
-Primeiro contato, até 12h (America/Sao_Paulo):
+Primeiro contato (texto fixo, sem IA, igual em qualquer horário):
 
 ```
-Bom dia, tudo bem? Aqui é da ENYLA, somos uma gráfica de embalagens em Barueri. Vocês fazem serviços de terceirização para outras gráficas?
+Oi, tudo bem? Sou da ENYLA. A gente recebe pedidos de embalagens e impressos do Brasil todo e passa para gráficas parceiras os serviços que elas fazem. Se vocês pegam serviço de terceiro, o cadastro é gratuito e leva uns 5 minutos: https://app.enyla.com.br/parceiros?utm_source={email|whatsapp}&utm_medium=prospector
 ```
-
-Depois das 12h: o mesmo texto com "Boa tarde". Assunto do e-mail: `ENYLA, gráfica de embalagens em Barueri`. Sem link, sem preço, sem volume, sem linha de saída.
+Assunto do e-mail: `Parceria ENYLA: serviços para gráficas`. No e-mail, o link do texto é trocado pelo link rastreado `/api/prospector/r/[token]` (o HTML leva também o pixel de abertura `/api/prospector/o/[token]`), que registra o clique e encaminha (302) a `/parceiros?utm_source=email&utm_medium=prospector`. No WhatsApp o link leva `utm_source=whatsapp`. O primeiro contato está liberado (`PRIMEIRO_CONTATO_PAUSADO = false`), com o limite de 10 por dia útil.
 
 Lembrete único, 3 dias depois, sem resposta:
 
 ```
-Oi, tudo bem? Aqui é da ENYLA, de Barueri, de novo. Só para saber se vocês fazem serviços de terceirização para outras gráficas.
+Oi, tudo bem? Sou da ENYLA, falei com vocês há pouco. Só para saber se vocês pegam serviço de terceiro de outras gráficas.
 ```
 
 ### Textos de referência (só para o atendimento humano; nada disto sai sozinho)
@@ -142,3 +144,22 @@ Resposta ao "não" (não é enviada automaticamente; o Prospector só marca o op
 ```
 Obrigado pelo retorno. Não vamos voltar a escrever. Um abraço, ENYLA.
 ```
+
+## Funil de e-mail: abriu, entrega e bounce (issue #208)
+
+Antes, nada gravava a etapa `abriu`. Agora:
+
+- **Id da Resend.** Ao marcar o e-mail `enviado`, o `envio` no `historico_etapas` guarda `resendId` (o `id` devolvido pela Resend) e, no primeiro contato, um `token` aleatório do link. Nenhum dado do prospecto vai em log nem no token. Quem já está `enviado` não é reenviado; os 219 de 25/11 não têm `resendId` (os eventos deles não casam, e tudo bem).
+- **Eventos.** `POST /api/prospector/inbound` (mesmo endereço e mesma assinatura Svix do `email.received`) também trata `email.delivered`, `email.bounced`, `email.opened` e `email.clicked`, casando por `data.email_id` = `resendId` (`app/lib/prospectorEventosServidor.ts`). `delivered`/`bounced` gravam `entrega` (`entregue`/`bounce`) no envio e **não** mudam `status` nem etapa (bounce não reenvia nem descarta). `opened`/`clicked` gravam `abriuEm`/`cliqueEm` e levam `abordado` (ou `encerrado_sem_resposta`) a `abriu`; quem já respondeu ou cadastrou não anda para trás. Repetição do mesmo evento não grava de novo. E-mail que não é do Prospector (proposta, aprovação etc.) também dispara esses eventos e é ignorado com 200.
+- **Redirect.** `GET /api/prospector/r/[token]` (fora do login) marca clique + `abriu` e responde 302 para `/parceiros`. Token inválido ou desconhecido redireciona do mesmo jeito. Não usa `/api/d/`. Aviso: filtros de segurança de e-mail às vezes abrem links sozinhos, então `abriu` por clique pode ter falso positivo; o pixel de abertura também é impreciso (proxy de imagem). Leia `abriu` como sinal, não como certeza.
+
+**O que precisa estar ligado na Resend** (nada disto é feito pelo código; chaves e envs ficam com o Felipe):
+
+1. **Webhook** para `https://app.enyla.com.br/api/prospector/inbound` com os eventos `email.received`, `email.delivered`, `email.bounced`, `email.opened` e `email.clicked`, e o signing secret em `RESEND_WEBHOOK_SECRET` (Vercel, Production). Sem o secret a rota recusa com 503.
+2. **Rastreio no domínio.** No painel da Resend, em Domains → o domínio de envio, ligar **Open tracking** e **Click tracking** (sem isso `email.opened`/`email.clicked` não disparam; o link rastreado da ENYLA continua funcionando sozinho como sinal de clique).
+3. **Inbound/MX** de `respostas.enyla.com.br` na Cloudflare, com o valor do painel da Resend, e a migração `supabase/migrations/20261126_prospectos_emails_recebidos.sql` rodada.
+4. **`PROSPECTOR_REPLY_TO`** = `parceiros@respostas.enyla.com.br`, só depois de o inbound estar verificado. Enquanto estiver vazia o Reply-To é o Gmail e a resposta não entra no sistema (`respondeu` fica em 0).
+
+## Abertura do e-mail ("Abriram")
+
+O `abriu` vem de três fontes: o evento `email.opened` do webhook da Resend (`/api/prospector/inbound`, exige `RESEND_WEBHOOK_SECRET`), o clique no link rastreado (`/api/prospector/r/[token]`) e o pixel próprio de abertura (`/api/prospector/o/[token]`, GIF 1x1 no HTML do primeiro contato, sem depender do webhook). Quando falta o segredo, o painel mostra um aviso. O pixel só vale para e-mails enviados depois desta mudança. Clientes que bloqueiam imagens não contam; o Apple Mail com proteção de privacidade pode contar abertura sem o leitor abrir.

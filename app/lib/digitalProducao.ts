@@ -8,8 +8,8 @@ const LIMITE = 7000
 const STATUS = ["sinal_pago", "arte", "producao"] as const
 const ETAPAS = ["arte", "producao", "pronto", "enviado"] as const
 
-type PedidoDig = {
-  id: string; nome?: string | null; empresa?: string | null; briefing?: { marca?: string }; entregaPrevista?: string | null; produto?: string | null; quantidade?: number; status: string
+export type PedidoDig = {
+  id: string; nome?: string | null; empresa?: string | null; briefing?: { marca?: string }; entregaPrevista?: string | null; produto?: string | null; quantidade?: number; status: string; teste?: boolean
   em?: string; sinalPagoEm?: string; arteEnviadaEm?: string; arteAprovadaEm?: string
   designerAvisadoEm?: string; villaEnviadoEm?: string; prontoEm?: string; statusEm?: string
   sugestaoArteAprovada?: { trecho: string; em: string } | null   // só leitura: o cliente parece ter aprovado a arte; falta o clique de uma pessoa
@@ -24,10 +24,10 @@ export type PedidoDigitalProducao = {
 } & Record<(typeof CAMPOS_DATA)[number], string | null>
 
 // Data (aaaa-mm-dd) em Brasília; data sem hora fica como veio
-const diaDe = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : (isNaN(Date.parse(s)) ? s.slice(0, 10) : new Date(s).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }))
+export const diaDe = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : (isNaN(Date.parse(s)) ? s.slice(0, 10) : new Date(s).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }))
 
 /** Data gravada que marca a entrada na etapa atual: statusEm ou, na falta, o evento que caracteriza a etapa. */
-function desde(p: PedidoDig): string | null {
+export function desde(p: PedidoDig): string | null {
   const evento = p.status === "producao" ? (p.villaEnviadoEm ?? p.arteAprovadaEm)
     : p.status === "arte" ? (p.designerAvisadoEm ?? p.sinalPagoEm)
     : p.sinalPagoEm
@@ -35,7 +35,7 @@ function desde(p: PedidoDig): string | null {
 }
 
 export function digitaisEmProducao(pedidos: PedidoDig[] | undefined, hoje = hojeBrasilia()): PedidoDigitalProducao[] {
-  return (pedidos ?? []).filter(p => (STATUS as readonly string[]).includes(p.status)).map(p => {
+  return (pedidos ?? []).filter(p => !p.teste && (STATUS as readonly string[]).includes(p.status)).map(p => {
     const d = desde(p)
     const dias = d ? Math.max(0, diasUteisEntre(diaDe(d), hoje)) : null
     const faltam = ETAPAS.slice(Math.max(0, ETAPAS.indexOf(p.status as never))).filter(e => !(e === "pronto" && p.prontoEm))
@@ -50,17 +50,28 @@ export function digitaisEmProducao(pedidos: PedidoDig[] | undefined, hoje = hoje
   })
 }
 
-/** Junta o bloco `digital` ao JSON da produção (offset). Nenhum pedido não cancelado fica de fora: se passar de 7000
- *  caracteres, tira só as datas soltas (o essencial continua) e o limite deixa de valer para o bloco digital. */
+/** Junta o bloco `digital` ao JSON da produção (offset). TODO Digital aberto (sinal_pago, arte, producao; teste fora) entra na lista:
+ *  se passar de 7000 caracteres, enxuga as datas soltas e, se preciso, o Offset (`pedidos`), nunca um pedido Digital. */
 export function comDigital(jsonProducao: string, pedidos: PedidoDig[] | undefined, hoje = hojeBrasilia()): string {
   const lista = digitaisEmProducao(pedidos, hoje)
   if (!lista.length) return jsonProducao
   let base: Record<string, unknown>
   try { base = JSON.parse(jsonProducao) } catch { return jsonProducao }
-  const monta = (digital: unknown) => JSON.stringify({ ...base, digital })
-  const completo = monta({ pedidos: lista })
+  const monta = (b: Record<string, unknown>, digital: unknown) => JSON.stringify({ ...b, digital })
+  const completo = monta(base, { pedidos: lista })
   if (completo.length <= LIMITE) return completo
+  // 1) tira as datas soltas dos Digital (a ordem é a dos mais parados primeiro)
   const enxutos = lista.map(p => { const e: Record<string, unknown> = { ...p }; for (const c of CAMPOS_DATA) if (c !== "sinalPagoEm") delete e[c]; return e })
     .sort((a, b) => ((b.diasUteisNaEtapa as number | null) ?? -1) - ((a.diasUteisNaEtapa as number | null) ?? -1))
-  return monta({ pedidos: enxutos })
+  const digital = { pedidos: enxutos }
+  if (monta(base, digital).length <= LIMITE) return monta(base, digital)
+  // 2) enxuga o Offset: corta a lista de pedidos do Offset do fim para o começo até caber
+  const off = Array.isArray(base.pedidos) ? base.pedidos as unknown[] : null
+  if (off) {
+    let n = off.length
+    const com = (k: number) => monta({ ...base, pedidos: off.slice(0, k), ...(k < off.length ? { pedidosOffsetOmitidos: off.length - k } : {}) }, digital)
+    while (n > 0 && com(n).length > LIMITE) n--
+    return com(n)   // mesmo vazio, nenhum Digital aberto some (os campos soltos do Offset ficam como vieram)
+  }
+  return monta(base, digital)
 }
