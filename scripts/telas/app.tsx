@@ -121,6 +121,16 @@ window.fetch = async (url: RequestInfo | URL, o?: RequestInit) => {
     { id: "2", atalho: "/pix", quando_usar: "Cobrar sinal", corpo: "Oi {{nome}}! Segue sua página com o Pix: {{pagina_cliente}}", ativa: true, ordem: 2 },
     { id: "3", atalho: "/m4", quando_usar: "Lead frio", corpo: "Olá {{nome}}! Passando pra saber se ainda tem interesse nas embalagens.", ativa: false, ordem: 4 },
   ]))
+  if (u.startsWith("/api/calendario/link")) return new Response(JSON.stringify(o?.method === "POST" ? { ativo: true, url: "https://app.enyla.com.br/api/calendario/ics?k=Xy7kP2mQ9vL4tR8wZ1nB5cD3fG6hJ0sA" } : { ativo: false }))
+  if (u.startsWith("/api/calendario/google?situacao")) return new Response(JSON.stringify({ ligado: false }))
+  if (u.startsWith("/api/calendario/google")) {
+    const d = (n: number) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toLocaleDateString("sv-SE") }
+    return new Response(JSON.stringify({ ligado: true, eventos: [
+      { id: "g1", data: d(1), hora: "10:00", tipo: "google", titulo: "Reunião com a Jerograf", detalhe: "Barueri" },
+      { id: "g2", data: d(2), hora: "15:30", tipo: "google", titulo: "Visita Perfumaria Modelo" },
+      { id: "g3", data: d(4), tipo: "google", titulo: "Aniversário da Ana" },
+    ] }))
+  }
   if (u.startsWith("/api/whatsapp/conversas?q=")) return new Response(JSON.stringify([
     { jid: "99@s.whatsapp.net", nome: "Allison Pessoa - Similares", ultima_msg: "[audio]", ultima_at: new Date(Date.now() - 40 * 86_400_000).toISOString(), nao_lidas: 0, foto_url: null, ultima_recebida_at: new Date(Date.now() - 40 * 86_400_000).toISOString(), ultima_enviada_at: null, etiquetas: ["MQL"], status_lead: "mql", fechada_em: null },
   ]))
@@ -789,7 +799,7 @@ function Telas() {
       pagamento: { total: 6540, sinal: 1962, pix: "#", pago: false, cartao: true, quantidade: 3000, entregaAte: "2026-12-04" },
     }} />
     case "condicao": return <CondicaoDemo />
-    case "calendario": case "calendario-semana": {
+    case "calendario": case "calendario-semana": case "calendario-google": {
       const d = (n: number) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toLocaleDateString("sv-SE") }
       const k = (id: string, nome: string, n: number, coluna = 5) => ({ id, numero: `ORC-2026-${id}`, nomeCliente: nome, dimensoes: "", materialNome: "", preco: 4200, quantidade: 2000, data: "", coluna, dataEntregaPrevista: d(n) })
       const l = (id: string, tipo: "receita" | "despesa", descricao: string, valor: number, n: number, nomeCliente?: string) => ({ id, tipo, descricao, valor, dataVencimento: d(n), status: "pendente" as const, criadoEm: "", nomeCliente, cardNumero: nomeCliente ? "ORC-2026-101" : undefined })

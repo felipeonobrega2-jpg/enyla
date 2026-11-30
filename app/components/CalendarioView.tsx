@@ -1,8 +1,9 @@
 "use client"
 // Calendário: entregas, a receber, a pagar e volta de fornecedores num lugar só (mês ou semana). Clicar no dia mostra
 // a lista ao lado; clicar numa entrega abre o pedido.
-import { useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { ChevronLeft, ChevronRight, Truck, ArrowDownLeft, ArrowUpRight, Factory, CalendarDays, AlertCircle } from "lucide-react"
+import { GoogleAgendaPainel } from "./GoogleAgendaPainel"
 import { Pagina, CabecalhoPagina, Cartao, Botao, Segmentado, COR } from "./ds"
 import { eventosDoSistema, semanasDoMes, diasDaSemana, porDia, ROTULO_TIPO, type EventoCalendario, type TipoEvento } from "../lib/calendario"
 import type { KanbanCard, LancamentoFinanceiro } from "../types"
@@ -21,12 +22,23 @@ const hojeSP = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America
 const dia = (iso: string) => Number(iso.slice(8, 10))
 const dataLonga = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })
 
-export function CalendarioView({ kanban, lancamentos, config, onAbrirCard, extras = [] }: {
+export function CalendarioView({ kanban, lancamentos, config, onAbrirCard, google = true }: {
   kanban: KanbanCard[]; lancamentos: LancamentoFinanceiro[]; config: Configuracoes
   onAbrirCard: (card: KanbanCard) => void
-  extras?: EventoCalendario[]      // compromissos de fora (Google Agenda)
+  google?: boolean                 // busca os compromissos do Google Agenda (desligado no simulador de telas)
 }) {
   const hoje = hojeSP()
+  // Compromissos do Google Agenda do Felipe (se ligado)
+  const [extras, setExtras] = useState<EventoCalendario[]>([])
+  const [erroGoogle, setErroGoogle] = useState<string | null>(null)
+  const [verGoogle, setVerGoogle] = useState(false)
+  const carregarGoogle = useCallback(() => {
+    if (!google) return
+    fetch("/api/calendario/google").then(r => r.ok ? r.json() : null).then((d: { eventos?: EventoCalendario[]; erro?: string } | null) => {
+      setExtras(d?.eventos ?? []); setErroGoogle(d?.erro ?? null)
+    }).catch(() => {})
+  }, [google])
+  useEffect(() => { carregarGoogle() }, [carregarGoogle])
   const [modo, setModo] = useState<"mes" | "semana">("mes")
   const [ref, setRef] = useState(hoje)           // dia de referência do mês/semana na tela
   const [sel, setSel] = useState(hoje)           // dia aberto na lista
@@ -58,10 +70,14 @@ export function CalendarioView({ kanban, lancamentos, config, onAbrirCard, extra
       <CabecalhoPagina titulo="Calendário" sub="Entregas, contas e fornecedores num lugar só"
         acoes={<>
           <Segmentado valor={modo} onChange={setModo} opcoes={[{ v: "mes", nome: "Mês" }, { v: "semana", nome: "Semana" }]} />
+          <Botao variante="fantasma" onClick={() => setVerGoogle(v => !v)} icone={<CalendarDays className="w-4 h-4" />}>Google Agenda</Botao>
           <Botao onClick={() => { setRef(hoje); setSel(hoje) }}>Hoje</Botao>
           <Botao variante="fantasma" onClick={() => andar(-1)} icone={<ChevronLeft className="w-4 h-4" />} title="Anterior" />
           <Botao variante="fantasma" onClick={() => andar(1)} icone={<ChevronRight className="w-4 h-4" />} title="Próximo" />
         </>} />
+
+      {verGoogle && <GoogleAgendaPainel onFechar={() => setVerGoogle(false)} onGoogleMudou={carregarGoogle} />}
+      {erroGoogle && <p className="text-[12px]" style={{ color: COR.alerta }}>Google Agenda: {erroGoogle}</p>}
 
       <div className="flex items-center gap-2 flex-wrap">
         <p className="text-[17px] font-semibold text-[#191625] mr-2">{titulo.charAt(0).toUpperCase() + titulo.slice(1)}</p>
