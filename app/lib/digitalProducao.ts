@@ -1,6 +1,7 @@
 // Porta externa (só leitura): pedidos digitais (DIG) em andamento para a leitura de produção.
 // Só dados operacionais: nada de telefone, e-mail, documento, jid ou endereço. Funções puras, nada é gravado.
-import { diasUteisEntre } from "./diasUteis"
+import { diasUteisEntre, somarDiasUteis } from "./diasUteis"
+import { prazoDigital } from "./prazoDigital"
 import { hojeBrasilia } from "./etapasProducao"
 
 const LIMITE = 7000
@@ -8,7 +9,7 @@ const STATUS = ["sinal_pago", "arte", "producao"] as const
 const ETAPAS = ["arte", "producao", "pronto", "enviado"] as const
 
 export type PedidoDig = {
-  id: string; nome?: string | null; produto?: string | null; quantidade?: number; status: string; teste?: boolean
+  id: string; nome?: string | null; empresa?: string | null; briefing?: { marca?: string }; entregaPrevista?: string | null; produto?: string | null; quantidade?: number; status: string; teste?: boolean
   em?: string; sinalPagoEm?: string; arteEnviadaEm?: string; arteAprovadaEm?: string
   designerAvisadoEm?: string; villaEnviadoEm?: string; prontoEm?: string; statusEm?: string
   sugestaoArteAprovada?: { trecho: string; em: string } | null   // só leitura: o cliente parece ter aprovado a arte; falta o clique de uma pessoa
@@ -18,6 +19,7 @@ const CAMPOS_DATA = ["em", "sinalPagoEm", "arteEnviadaEm", "arteAprovadaEm", "de
 export type PedidoDigitalProducao = {
   id: string; cliente: string | null; produto: string | null; quantidade: number | null; status: string
   naEtapaDesde: string | null; diasUteisNaEtapa: number | null; faltam: string[]
+  numero: string; marca: string | null; entregaPrevista: string | null; arte: "pendente" | "enviada" | "aprovada"; arteEm: string | null
   sugestaoArteAprovada?: { trecho: string; em: string }
 } & Record<(typeof CAMPOS_DATA)[number], string | null>
 
@@ -38,8 +40,12 @@ export function digitaisEmProducao(pedidos: PedidoDig[] | undefined, hoje = hoje
     const dias = d ? Math.max(0, diasUteisEntre(diaDe(d), hoje)) : null
     const faltam = ETAPAS.slice(Math.max(0, ETAPAS.indexOf(p.status as never))).filter(e => !(e === "pronto" && p.prontoEm))
     const datas = Object.fromEntries(CAMPOS_DATA.map(c => [c, p[c] ?? null])) as Record<(typeof CAMPOS_DATA)[number], string | null>
-    return { id: p.id, cliente: p.nome ?? null, produto: p.produto ?? null, quantidade: p.quantidade ?? null, status: p.status,
-      ...datas, naEtapaDesde: d, diasUteisNaEtapa: dias, faltam,
+    const arte = p.arteAprovadaEm ? "aprovada" : p.arteEnviadaEm ? "enviada" : "pendente"
+    const arteDia = p.arteAprovadaEm ?? p.arteEnviadaEm
+    // Entrega prevista: a gravada no pedido ou, com a arte aprovada, o prazo do digital (dias úteis) a partir da aprovação
+    const entrega = p.entregaPrevista ?? (p.arteAprovadaEm && p.quantidade ? somarDiasUteis(diaDe(p.arteAprovadaEm), prazoDigital(p.quantidade).max) : null)
+    return { id: p.id, numero: p.id, cliente: p.nome ?? null, marca: p.briefing?.marca?.trim() || p.empresa?.trim() || null, produto: p.produto ?? null, quantidade: p.quantidade ?? null, status: p.status,
+      ...datas, naEtapaDesde: d, diasUteisNaEtapa: dias, faltam, entregaPrevista: entrega, arte, arteEm: arteDia ? diaDe(arteDia) : null,
       ...(p.sugestaoArteAprovada ? { sugestaoArteAprovada: { trecho: p.sugestaoArteAprovada.trecho, em: p.sugestaoArteAprovada.em } } : {}) }
   })
 }
@@ -55,8 +61,8 @@ export function comDigital(jsonProducao: string, pedidos: PedidoDig[] | undefine
   const completo = monta(base, { pedidos: lista })
   if (completo.length <= LIMITE) return completo
   // 1) tira as datas soltas dos Digital (a ordem é a dos mais parados primeiro)
-  const enxutos = lista.map(p => ({ id: p.id, cliente: p.cliente, produto: p.produto, quantidade: p.quantidade, status: p.status, naEtapaDesde: p.naEtapaDesde, diasUteisNaEtapa: p.diasUteisNaEtapa, faltam: p.faltam, sugestaoArteAprovada: p.sugestaoArteAprovada }))
-    .sort((a, b) => (b.diasUteisNaEtapa ?? -1) - (a.diasUteisNaEtapa ?? -1))
+  const enxutos = lista.map(p => { const e: Record<string, unknown> = { ...p }; for (const c of CAMPOS_DATA) if (c !== "sinalPagoEm") delete e[c]; return e })
+    .sort((a, b) => ((b.diasUteisNaEtapa as number | null) ?? -1) - ((a.diasUteisNaEtapa as number | null) ?? -1))
   const digital = { pedidos: enxutos }
   if (monta(base, digital).length <= LIMITE) return monta(base, digital)
   // 2) enxuga o Offset: corta a lista de pedidos do Offset do fim para o começo até caber

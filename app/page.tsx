@@ -1,11 +1,14 @@
 "use client"
 
+import type { PedidoParaReceber } from "./lib/receberDigital"
 import { unpackTerceirizado } from "./lib/kanbanUnpack"
+import { idsNeutros } from "./lib/financeiro"
 import { gravarPerda, podeExcluirDefinitivo } from "./lib/perdido"
 import React, { useState, useCallback, useEffect, useRef, useMemo } from "react"
-import { Layers, ShoppingBag, Ruler, Calculator, Check, Factory, LayoutDashboard, FileText, Package, Users, Wallet, BarChart3, Handshake, Megaphone, MessageCircle, Box, Lightbulb, Truck, Gauge, Printer , Scissors, Building2, ShieldCheck } from "lucide-react"
+import { Layers, ShoppingBag, Ruler, Calculator, Check, Factory, LayoutDashboard, FileText, Package, Users, Wallet, BarChart3, Handshake, Megaphone, MessageCircle, Box, Lightbulb, Truck, Gauge, Printer , Scissors, Building2, ShieldCheck, Pin } from "lucide-react"
 import { IdeiasView } from "./components/IdeiasView"
 import { EscritorioView } from "./components/EscritorioView"
+import { PendenciasFelipeView } from "./components/PendenciasFelipeView"
 import { AuditoriaView } from "./components/AuditoriaView"
 import { signOut } from "next-auth/react"
 import WhatsAppView, { ConversaLateral } from "./components/WhatsAppView"
@@ -104,6 +107,8 @@ import BuscaGlobal from "./components/BuscaGlobal"
 import { parseDXF, DXFResult, caixaDoDxf } from "./lib/dxf"
 import { nomeDoDesenho, facasParaPedido, type FacaSugerida, type Desenho } from "./lib/biblioteca"
 import type { DXFGeo } from "./LayoutChapaVisual"
+import { CondicaoPagamentoCampo } from "./components/CondicaoPagamentoCampo"
+import { textoCondicao } from "./lib/condicaoPagamento"
 
 const FORM_INICIAL: FormData = {
   nomeCliente: "", tipoCaixa: "simples", frente: 0, lateral: 0, alturaBox: 0, abaColagem: 1,
@@ -179,7 +184,7 @@ function NavGroup({ label }: { label: string }) {
 // ─── App ─────────────────────────────────────────────────────────────────────
 const urlDaAba = (v: string) => { const q = new URLSearchParams(window.location.search); q.set("aba", v); return `${window.location.pathname}?${q.toString()}${window.location.hash}` }
 // Telas do sistema (a aba fica na URL, ?aba=..., para o voltar/avançar do navegador andar entre elas)
-const VIEWS: string[] = ["orcamento","orcamentos","historico","clientes","forma","config","dashboard","parceiros","financeiro","conquistas","terceirizados","pedidos","meta","whatsapp","fornecedores","painel","ideias","entregas","gastos","digital","cx-pedidos","cx-chapas","cx-facas","cx-custos","biblioteca","escritorio","dados"]
+const VIEWS: string[] = ["orcamento","orcamentos","historico","clientes","forma","config","dashboard","parceiros","financeiro","conquistas","terceirizados","pedidos","meta","whatsapp","fornecedores","painel","ideias","entregas","gastos","digital","cx-pedidos","cx-chapas","cx-facas","cx-custos","biblioteca","escritorio","dados","pendencias-felipe"]
 
 export default function Home() {
   const [form, setForm]       = useState<FormData>(FORM_INICIAL)
@@ -203,7 +208,7 @@ export default function Home() {
   const [editandoHistorico, setEditandoHistorico] = useState<string | null>(null)
   const [kanban, setKanban]   = useState<KanbanCard[]>([])
   const [contador, setContador] = useState<number>(0)
-  const [view, setView]       = useState<"orcamento" | "orcamentos" | "historico" | "clientes" | "forma" | "config" | "dashboard" | "parceiros" | "financeiro" | "conquistas" | "terceirizados" | "pedidos" | "meta" | "whatsapp" | "fornecedores" | "painel" | "ideias" | "entregas" | "gastos" | "digital" | "cx-pedidos" | "cx-chapas" | "cx-facas" | "cx-custos" | "biblioteca" | "escritorio" | "dados">("painel")
+  const [view, setView]       = useState<"orcamento" | "orcamentos" | "historico" | "clientes" | "forma" | "config" | "dashboard" | "parceiros" | "financeiro" | "conquistas" | "terceirizados" | "pedidos" | "meta" | "whatsapp" | "fornecedores" | "painel" | "ideias" | "entregas" | "gastos" | "digital" | "cx-pedidos" | "cx-chapas" | "cx-facas" | "cx-custos" | "biblioteca" | "escritorio" | "dados" | "pendencias-felipe">("painel")
   const viewRef = useRef(view)
   const [perfilClienteExterno, setPerfilClienteExterno] = useState<string | null>(null)
   const [config, setConfig]   = useState<Configuracoes>(CONFIG_PADRAO)
@@ -1596,6 +1601,7 @@ export default function Home() {
       min.quantidade !== ideal.quantidade ? `📌 Pedido mínimo: ${num(min.quantidade)} un — ${brl(precoMin)}` : null,
       form.obsCliente ? `\n📝 ${form.obsCliente}` : null,
       ``,
+      `💳 Pagamento: ${textoCondicao(form.condicaoPagamento, config.sinalPct ?? 50)}.`,
       `⏳ Proposta válida por ${form.validadeDias} dias.`,
       aprovar ? `\n👉 *Veja sua proposta em 3D e aprove:* ${aprovar}` : null,
       ``,
@@ -1924,6 +1930,8 @@ export default function Home() {
           <NavGroup label="Ferramentas" />
           <NavItem active={view === "meta"} onClick={() => navigate("meta")} label="Campanhas"
             icon={<Megaphone className="w-4 h-4" strokeWidth={1.8} />} />
+          <NavItem active={view === "pendencias-felipe"} onClick={() => navigate("pendencias-felipe")} label="Pendências do Felipe"
+            icon={<Pin className="w-4 h-4" strokeWidth={1.8} />} />
           <NavItem active={view === "escritorio"} onClick={() => navigate("escritorio")} label="Escritório"
             aviso={avisosMenu?.agenteTravado ? { ponto: true, cor: "#d33a3c", titulo: "Algum agente está travado" } : null}
             icon={<Building2 className="w-4 h-4" strokeWidth={1.8} />} />
@@ -2505,6 +2513,11 @@ export default function Home() {
             </label>
           </FormSection>
 
+          {/* Seção: Condição de pagamento */}
+          <FormSection label="Condição de pagamento">
+            <CondicaoPagamentoCampo valor={form.condicaoPagamento} sinalPct={config.sinalPct ?? 50} onChange={c => set("condicaoPagamento", c)} />
+          </FormSection>
+
           {/* Seção: Observações */}
           <FormSection label="Observações">
             <div className="space-y-3">
@@ -2636,7 +2649,7 @@ export default function Home() {
               vendasDigitais={vendasDigitais}
             />
           ) : view === "dashboard" ? (
-            <RelatoriosView kanban={kanban} lancamentos={lancamentosOffset} clientes={clientes} origensClientes={config.origensClientes} historico={historico}
+            <RelatoriosView neutras={idsNeutros(config.categoriasReceita, config.categoriasDespesa)} kanban={kanban} lancamentos={lancamentosOffset} clientes={clientes} origensClientes={config.origensClientes} historico={historico}
               nomeCategoria={id => { const c = (config.categoriasDespesa ?? DEFAULT_CATS_DESP).find(x => x.id === id); if (c) return c.nome; const t = id.replace(/[-_]+/g, " ").trim(); return t.charAt(0).toUpperCase() + t.slice(1) }}
               impostoPct={normalizarProducao(config.producao).impostoPct}
               fixosMes={(config.gastosFixos ?? []).filter(g => g.ativa !== false).reduce((t, g) => t + g.valor, 0)}
@@ -2656,8 +2669,11 @@ export default function Home() {
             />
           ) : view === "dados" ? (
             <AuditoriaView onAbrirCard={id => { const c = kanban.find(k => k.id === id); if (c) abrirDetalheCard(c) }} onNavegar={v => navigate(v)} />
+          ) : view === "pendencias-felipe" ? (
+            <PendenciasFelipeView />
           ) : view === "escritorio" ? (
-            <EscritorioView kanban={kanban} lancamentos={lancamentos}
+            <EscritorioView kanban={kanban} lancamentos={lancamentos} negocios={negocios}
+              pedidosDigitais={(config as { pedidosDigitais?: PedidoParaReceber[] }).pedidosDigitais}
               saldoContas={(() => { const cs = (config.contas ?? []).filter(c => c.ativa && c.tipo !== "credito" && c.saldo != null); return cs.length ? cs.reduce((t, c) => t + (c.saldo ?? 0), 0) : null })()} />
           ) : view === "ideias" ? (
             <IdeiasView config={config} onSalvar={salvarConfigTudo} />
@@ -3069,6 +3085,8 @@ export default function Home() {
           ) : view === "biblioteca" ? (
             <BibliotecaFacasView
               ferramentais={normalizarProducao(config.producao).ferramentais}
+              maquina={normalizarProducao(config.producao).fornecedores.find(f => f.id === "tio")?.maquina ?? null}
+              espaco={normalizarProducao(config.producao).espacoEntrePecas}
               fornecedores={(() => {
                 const prod = normalizarProducao(config.producao)
                 const cv = prod.fornecedores.filter(f => f.ativo && f.servicos.corteVinco)

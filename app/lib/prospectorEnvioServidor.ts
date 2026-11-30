@@ -13,10 +13,13 @@ import { enviarEmail } from "./email"
 import { CNAES_PROSPECTO, aplicarOptOut, hojeSp, podeTransicionar, type EtapaFunil, type MudancaEtapa } from "./prospector"
 import {
   ASSUNTO_EMAIL, htmlDoPrimeiroContato, textoPlanoDoPrimeiroContato, CHAVE_ENVIO_ATIVO, PRIMEIRO_CONTATO_PAUSADO, CHAVE_LIMITE_WHATSAPP_DIA, CHAVE_LIMITE_EMAIL_DIA, limiteWhatsappDia, ESPACAMENTO_EMAIL_MS, espacamentoWhatsappMs, espacamentoLiberado, CHAVE_NOTA_MINIMA, DIAS_ATE_ENCERRAR, DIAS_ATE_LEMBRETE, cadenciaSuspensaPorEmail, MAX_EMAILS_POR_EXECUCAO, tetoEmailDia, ehErroDeCota, NOTA_MINIMA_PADRAO, ORCAMENTO_MS_POR_EXECUCAO, replyToDoProspector,
-  canaisDisponiveis, canaisPendentes, celularWhatsapp, chaveTelefone, dentroDoHorario, ehRecusa, emailValido, enviosDoHistorico,
-  motivoNaoQualifica, passoIniciado, passoSaiu, passouDias, saiu, textoDoPasso,
+  canaisDisponiveis, canaisPendentes, maxEmailsPorExecucao, celularWhatsapp, chaveTelefone, dentroDoHorario, ehRecusa, emailValido, enviosDoHistorico,
+  motivoNaoQualifica, passoIniciado, passoSaiu, passouDias, saiu, TEXTO_LEMBRETE, linkCadastro,
   type Canal, type EnvioHistorico, type MotivoParada, type Passo,
 } from "./prospectorEnvio"
+import { CHAVE_REMETENTE, REMETENTE_PADRAO, classificarResposta, escolherTexto, montarTexto, type EscolhaTexto, type TextoProspector } from "./prospectorTextos"
+import { lerTextosProspector } from "./prospectorTextosServidor"
+import { nomeParaChamar } from "./nomeDePessoa"
 
 const TABELA = "prospectos_parceiros"
 export const COLUNAS = "id, cnpj, razao_social, nome_fantasia, cnae_principal, cnaes_secundarios, telefone, email, nota, etapa, opt_out, historico_etapas, atualizado_em"
@@ -39,8 +42,8 @@ const vazio = (): ResultadoEnvio => ({ ok: true, ativo: true, enviado: false, em
 export const historicoDe = (l: Linha): MudancaEtapa[] => (Array.isArray(l.historico_etapas) ? l.historico_etapas : []).filter((x): x is MudancaEtapa => !!x && typeof x === "object")
 const enviosDe = (l: Linha) => enviosDoHistorico(historicoDe(l))
 
-/** `primeiroContatoPausado` e `semEspacamento` existem só para teste; em produção valem a constante e o espaçamento. */
-type Deps = { agora?: () => Date; primeiroContatoPausado?: boolean; semEspacamento?: boolean }
+/** `primeiroContatoPausado` e `semEspacamento` existem só para teste; em produção valem a constante e o espaçamento. `aleatorio` é o sorteio da biblioteca de textos. */
+type Deps = { agora?: () => Date; primeiroContatoPausado?: boolean; semEspacamento?: boolean; aleatorio?: () => number }
 
 /** Grava com trava otimista (id + atualizado_em lido + sem opt-out). Devolve a linha nova ou null se alguém mudou antes. */
 export async function gravar(l: Linha, campos: Record<string, unknown>): Promise<Linha | null> {
@@ -78,20 +81,21 @@ export async function gravarOptOut(l: Linha, em: string, motivo: string): Promis
 type Estado = {
   usados: Record<Passo, Record<Canal, Map<string, string>>>   // chave do telefone/e-mail → CNPJ que já recebeu
   bloqueadosTel: Set<string>; bloqueadosEmail: Set<string>      // quem pediu para sair (qualquer CNPJ com o mesmo contato)
-  emailsNestaExecucao: number; limiteAte: number                // limite técnico por execução (rota de 120s)
+  emailsNestaExecucao: number; maxEmails: number; limiteAte: number                // limite técnico por execução (rota de 120s)
   emailsFeitosHoje: number; teto: number                        // e-mails do Prospector já enviados hoje (antes desta execução) e o teto diário (0 = sem)
   cotaEsgotada: boolean; motivoParada?: MotivoParada
   ultimoEnvioMs: Record<Canal, number | null>; espacamentoMs: Record<Canal, number>   // espaçamento mínimo entre envios do canal (0 = sem)
+  textos: TextoProspector[]; remetente: string; aleatorio: () => number   // biblioteca de textos (A/B), nome que assina e sorteio
 }
 
 function novoEstado(): Estado {
   const m = () => ({ whatsapp: new Map<string, string>(), email: new Map<string, string>() })
-  return { usados: { primeiro_contato: m(), lembrete: m() }, bloqueadosTel: new Set(), bloqueadosEmail: new Set(), emailsNestaExecucao: 0, limiteAte: Date.now() + ORCAMENTO_MS_POR_EXECUCAO, emailsFeitosHoje: 0, teto: 0, cotaEsgotada: false, ultimoEnvioMs: { whatsapp: null, email: null }, espacamentoMs: { whatsapp: 0, email: 0 } }
+  return { usados: { primeiro_contato: m(), lembrete: m() }, bloqueadosTel: new Set(), bloqueadosEmail: new Set(), emailsNestaExecucao: 0, maxEmails: MAX_EMAILS_POR_EXECUCAO, limiteAte: Date.now() + ORCAMENTO_MS_POR_EXECUCAO, emailsFeitosHoje: 0, teto: 0, cotaEsgotada: false, ultimoEnvioMs: { whatsapp: null, email: null }, espacamentoMs: { whatsapp: 0, email: 0 }, textos: [], remetente: REMETENTE_PADRAO, aleatorio: Math.random }
 }
 
 /** Esgotou o que cabe nesta execução: o que sobrar sai no próximo cron. */
 const semFolga = (est: Estado) => {
-  const sem = est.emailsNestaExecucao >= MAX_EMAILS_POR_EXECUCAO || Date.now() >= est.limiteAte
+  const sem = est.emailsNestaExecucao >= est.maxEmails || Date.now() >= est.limiteAte
   if (sem) est.motivoParada ??= "limite_execucao"
   return sem
 }
@@ -137,12 +141,25 @@ async function enviarPeloCanal(canal: Canal, l: Linha, texto: string, token?: st
 }
 
 /** Reserva, envia e fecha um canal de um passo. Devolve se saiu, se falhou, ou null se não reservou (alguém foi mais rápido). */
-async function enviarCanal(est: Estado, l: Linha, passo: Passo, canal: Canal, agora: Date): Promise<{ linha: Linha; ok: boolean } | null> {
-  const texto = textoDoPasso(passo, canal)
+type Escolhido = { corpo: string; nome: string; textoId?: string }
+
+/** Primeiro contato: versão da biblioteca (sorteio, ou a que este contato já recebeu em outro canal) ou o texto do código; `{nome}` só com nome de gente. Lembrete: texto fixo. */
+function textoDoContato(est: Estado, l: Linha, passo: Passo): Escolhido {
+  if (passo !== "primeiro_contato") return { corpo: TEXTO_LEMBRETE, nome: "" }
+  const jaUsado = enviosDe(l).find(e => e.passo === "primeiro_contato" && e.textoId && saiu(e))?.textoId
+  const escolha: EscolhaTexto = escolherTexto(est.textos, "primeira", est.aleatorio, jaUsado)
+  const nome = nomeParaChamar(l.nome_fantasia) || nomeParaChamar(l.razao_social)
+  return { corpo: escolha.corpo, nome, ...(escolha.textoId ? { textoId: escolha.textoId } : {}) }
+}
+
+async function enviarCanal(est: Estado, l: Linha, passo: Passo, canal: Canal, agora: Date, escolhido: Escolhido): Promise<{ linha: Linha; ok: boolean } | null> {
+  const { textoId } = escolhido
+  // `{link}` vira o link do cadastro com utm do canal (no e-mail, trocado depois pelo link rastreado).
+  const texto = passo === "primeiro_contato" ? montarTexto(escolhido.corpo, { nome: escolhido.nome, remetente: est.remetente, link: linkCadastro(canal) }) : TEXTO_LEMBRETE
   const em = agora.toISOString()
   // Só o primeiro contato por e-mail leva o link rastreado; o token nasce na reserva e fica no histórico (sem dado do prospecto).
   const token = passo === "primeiro_contato" && canal === "email" ? randomBytes(12).toString("base64url") : undefined
-  const envio: EnvioHistorico = { passo, canal, status: "reservado", em, texto, ...(token ? { token } : {}) }
+  const envio: EnvioHistorico = { passo, canal, status: "reservado", em, texto, ...(token ? { token } : {}), ...(textoId ? { textoId } : {}) }
   const reservada = await gravar(l, { historico_etapas: [...historicoDe(l), { etapa: l.etapa as EtapaFunil, em, motivo: `${passo} (${canal}): reservado`, envio }] })
   if (!reservada) return null
   const k = chaveCanal(canal, l)
@@ -177,6 +194,7 @@ async function enviarCanal(est: Estado, l: Linha, passo: Passo, canal: Canal, ag
 async function mandarPasso(est: Estado, l: Linha, passo: Passo, canais: Canal[], agora: Date, res: ResultadoEnvio): Promise<{ linha: Linha; algumOk: boolean }> {
   let atual = l
   let algumOk = false
+  const escolhido = textoDoContato(est, l, passo)   // um sorteio por contato: e-mail e WhatsApp levam a mesma versão
   for (const canal of canais) {
     if (bloqueado(est, passo, canal, atual)) continue
     if (semFolga(est)) break
@@ -184,7 +202,7 @@ async function mandarPasso(est: Estado, l: Linha, passo: Passo, canais: Canal[],
     // Nunca em rajada: o canal só envia se já passou o espaçamento desde o último envio dele (histórico do dia ou desta execução).
     if (!espacamentoLiberado(est.ultimoEnvioMs[canal], agora.getTime(), est.espacamentoMs[canal])) continue
     if (canal === "email") est.emailsNestaExecucao++
-    const r = await enviarCanal(est, atual, passo, canal, agora)
+    const r = await enviarCanal(est, atual, passo, canal, agora, escolhido)
     if (!r) break
     est.ultimoEnvioMs[canal] = agora.getTime()
     atual = r.linha
@@ -210,16 +228,41 @@ async function detectarRespostas(linhas: Linha[], agora: Date, res: ResultadoEnv
       const g = await gravarOptOut(l, em, "recusa por WhatsApp (não quero receber)")
       if (g) { l.etapa = "descartado"; l.opt_out = true; l.historico_etapas = g.historico_etapas; l.atualizado_em = g.atualizado_em; res.optOuts++ }
     } else if (l.etapa === "abordado") {
-      const g = await gravar(l, { etapa: "respondeu", historico_etapas: [...historicoDe(l), { etapa: "respondeu", em, motivo: "respondeu no WhatsApp" }] })
+      const resposta = dele.map(m => classificarResposta(m.corpo)).find(r => r !== "outra") ?? "outra"   // só para a contagem do teste A/B
+      const g = await gravar(l, { etapa: "respondeu", historico_etapas: [...historicoDe(l), { etapa: "respondeu", em, motivo: "respondeu no WhatsApp", resposta }] })
       if (g) { l.etapa = "respondeu"; l.historico_etapas = g.historico_etapas; l.atualizado_em = g.atualizado_em; res.responderam++ }
     }
   }
 }
 
 // ── Execução ─────────────────────────────────────────────────────────────────
+/** Texto gravado no agendador: só contagens e motivo de parada, nunca destinatário, e-mail ou nome de gráfica. */
+export function resumoParaAgendador(r: ResultadoEnvio): string {
+  if (!r.ok) return "erro: não concluiu (consulta falhou)"
+  if (!r.ativo) return "envio desligado"
+  if (r.motivo) return "fora do horário"
+  const n = r.primeiros + r.lembretes
+  return `ok: ${n} e-mail(s) nesta execução${r.motivoParada ? `; parou por ${r.motivoParada}` : ""}`
+}
+
+/** Marca a execução no agendador em toda chamada (sucesso, teto, fora do horário, desligado, erro). Falha ao marcar nunca derruba o envio. */
 export async function executarEnvio(deps: Deps = {}): Promise<ResultadoEnvio> {
+  let r: ResultadoEnvio
+  try { r = await executarEnvioInterno(deps) }
+  catch (e) {
+    await marcarExecucao("erro: exceção na execução")
+    throw e
+  }
+  await marcarExecucao(resumoParaAgendador(r))
+  return r
+}
+async function marcarExecucao(texto: string): Promise<void> {
+  try { await (await import("./agendador")).marcarRotina("prospectorEnvio", texto) } catch { /* só registro */ }
+}
+
+async function executarEnvioInterno(deps: Deps = {}): Promise<ResultadoEnvio> {
   const res = vazio()
-  const cfg = await lerCampos<Record<string, unknown>>([CHAVE_ENVIO_ATIVO, CHAVE_NOTA_MINIMA, CHAVE_LIMITE_WHATSAPP_DIA, CHAVE_LIMITE_EMAIL_DIA])
+  const cfg = await lerCampos<Record<string, unknown>>([CHAVE_ENVIO_ATIVO, CHAVE_NOTA_MINIMA, CHAVE_LIMITE_WHATSAPP_DIA, CHAVE_LIMITE_EMAIL_DIA, CHAVE_REMETENTE])
   if (cfg[CHAVE_ENVIO_ATIVO] !== true) return { ...res, ativo: false, motivo: "envio desligado (prospector_envio_ativo)" }
   const agora = (deps.agora ?? (() => new Date()))()
   const minimo = typeof cfg[CHAVE_NOTA_MINIMA] === "number" && Number.isFinite(cfg[CHAVE_NOTA_MINIMA]) ? (cfg[CHAVE_NOTA_MINIMA] as number) : NOTA_MINIMA_PADRAO
@@ -234,13 +277,17 @@ export async function executarEnvio(deps: Deps = {}): Promise<ResultadoEnvio> {
   ])
   if (contatadas.error || elegiveis.error) return { ...res, ok: false, erro: (contatadas.error ?? elegiveis.error)!.message }
   const est = novoEstado()
+  est.aleatorio = deps.aleatorio ?? Math.random
+  est.remetente = typeof cfg[CHAVE_REMETENTE] === "string" && (cfg[CHAVE_REMETENTE] as string).trim() ? (cfg[CHAVE_REMETENTE] as string).trim() : REMETENTE_PADRAO
+  est.textos = await lerTextosProspector()   // falha de leitura = lista vazia = texto do código
+  est.maxEmails = maxEmailsPorExecucao(process.env.MAX_EMAILS_POR_EXECUCAO)
   for (const s of (saidas.data ?? []) as { telefone: string | null; email: string | null }[]) {
     const t = chaveTelefone(celularWhatsapp(s.telefone)); if (t) est.bloqueadosTel.add(t)
     const e = emailValido(s.email); if (e) est.bloqueadosEmail.add(e)
   }
   // Teto diário de e-mail: conta no banco, de TODOS os prospectos (não só os elegíveis desta lista), os envios de e-mail do Prospector
   // (primeiro contato e lembrete, enviado ou reservado) do dia de São Paulo, somando todas as execuções. O cron roda das 11h às 22h UTC
-  // (8h às 19h em SP): nessa janela o dia de SP e o dia UTC da Resend são o mesmo. Transacional e resposta da diretoria não passam por aqui.
+  // (8h às 19h30 em SP, mais 20h em ponto): nessa janela o dia de SP e o dia UTC da Resend são o mesmo. Transacional e resposta da diretoria não passam por aqui.
   est.teto = tetoEmailDia(cfg[CHAVE_LIMITE_EMAIL_DIA])
   res.tetoEmailDia = est.teto
   const limiteZap = limiteWhatsappDia(cfg[CHAVE_LIMITE_WHATSAPP_DIA])
@@ -254,7 +301,7 @@ export async function executarEnvio(deps: Deps = {}): Promise<ResultadoEnvio> {
     const PAGINA = 1000
     let feitos = 0
     for (const canal of ["email", "whatsapp"] as const) for (let de = 0; ; de += PAGINA) {
-      const { data, error } = await supabase.from(TABELA).select("id, historico_etapas").contains("historico_etapas", [{ envio: { canal } }])
+      const { data, error } = await supabase.from(TABELA).select("id, historico_etapas").contains("historico_etapas", JSON.stringify([{ envio: { canal } }]))
         .gte("atualizado_em", inicioDoDia).order("id", { ascending: true }).range(de, de + PAGINA - 1)
       if (error) return { ...res, ok: false, erro: `não consegui contar os envios de hoje: ${error.message}` }
       const pagina = (data ?? []) as Linha[]
