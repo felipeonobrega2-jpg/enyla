@@ -32,12 +32,15 @@ export type Candidato = ConvCampanha & { prioridade: number; motivo: string; cot
 
 const ETIQUETAS_PEQUENO = /pequeno|descart/i
 const FORA = /fornecedor|cliente/i
+const JA_DIGITAL = /^digital$/i                          // etiqueta Digital: já está no Digital (já recebeu a oferta)
 
 // Entra na campanha? (o servidor já tirou quem tem pedido digital, quem é cliente e quem já recebeu)
 export function candidato(c: ConvCampanha, perfilDoLog: string | null, agora = Date.now()): Candidato | null {
   const etq = c.etiquetas ?? []
   const pequeno = etq.some(e => ETIQUETAS_PEQUENO.test(e)) || perfilDoLog === "pequeno"
   if (!pequeno || etq.some(e => FORA.test(e)) || c.status_lead === "mql") return null
+  // 30/11: lead com etiqueta Digital já recebeu a oferta do agente; a campanha é só para quem nunca recebeu
+  if (etq.some(e => JA_DIGITAL.test(e))) return null
   if (/@g\.us$|@broadcast|@newsletter/.test(c.jid)) return null
   const dias = c.ultima_at ? (agora - new Date(c.ultima_at).getTime()) / 86_400_000 : null
   if (dias == null || dias < DIAS_PARADO_MIN || dias > DIAS_MAX) return null
@@ -98,3 +101,16 @@ export const emCampanha = (e: EstadoCampanha | undefined, jid: string, agora = D
   const x = e?.enviados?.[jid]
   return !!x && agora - new Date(x.em).getTime() < DIAS_RESPOSTA * 86_400_000
 }
+
+// Trava final antes de enviar (o servidor lê a conversa): conversa do Felipe nunca recebe a campanha.
+// estrela: estrela no Perto de você · felipeEscreveu: mensagem nossa que não é do agente (celular ou tela) ·
+// promessaAberta: promessa em aberto na conversa · jaOfereceuDigital: alguma mensagem nossa já falou de digital
+export type SinaisConversa = { estrela?: boolean; felipeEscreveu?: boolean; promessaAberta?: boolean; jaOfereceuDigital?: boolean }
+export function travaCampanha(s: SinaisConversa): string | null {
+  if (s.estrela) return "conversa com estrela: fica com o Felipe"
+  if (s.felipeEscreveu) return "o Felipe escreveu nesta conversa: fica com ele"
+  if (s.promessaAberta) return "promessa em aberto na conversa: fica com o Felipe"
+  if (s.jaOfereceuDigital) return "já recebeu a oferta do digital"
+  return null
+}
+export const falaDeDigital = (t: string | null | undefined) => !!t && /\bdigital\b/i.test(t)

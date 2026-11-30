@@ -5,19 +5,40 @@ import { supabase } from "./supabase"
 import { lerRegistros } from "./registroAgente"
 import { mudarConfig } from "./configAtomica"
 import { enviar, aplicar, registrar, lerConversa, seuNumero, Conversa } from "./agenteAuto"
-import { dentroDoHorario, ETIQUETAS_AGENTE } from "./agenteLeads"
+import { dentroDoHorario, ETIQUETAS_AGENTE, ehMensagemAutomaticaDoWhatsapp } from "./agenteLeads"
+import { conversaComEstrela } from "./atendenteServidor"
 import { cotarDigital, montarPedido, PedidoDigital } from "./digital"
 import { linkPedido } from "./digitalLink"
 import type { RegraDigital } from "./precoDigital"
 import type { DadosPedido } from "./atendente"
 import {
   EstadoCampanha, ConvCampanha, Candidato, candidato, ordenar, podeEnviar, proximoIntervalo, textoComOrcamento, textoPergunta, enviadosHoje, POR_DIA_PADRAO,
+  travaCampanha, falaDeDigital,
 } from "./campanhaDigital"
 
 type Cfg = Record<string, unknown> & {
   campanhaDigital?: EstadoCampanha; pedidosDigitais?: PedidoDigital[]; digital?: RegraDigital
   agenteLog?: { jid: string; perfil?: string }[]; vinculosWhatsapp?: Record<string, string>
   agenteAuto?: { ligado?: boolean; horario?: Parameters<typeof dentroDoHorario>[0] }
+  agenteIds?: string[]; promessasAbertas?: { jid: string }[]
+}
+
+const MAX_CONFERIR = 25                                  // candidatos conferidos por rodada (cabe no minuto da Vercel)
+
+// Conversa do Felipe ou que já recebeu o digital? (lê as mensagens; null = pode)
+export async function travaDoAlvo(jid: string, cfg: Cfg): Promise<string | null> {
+  const promessaAberta = (cfg.promessasAbertas ?? []).some(p => p.jid === jid)
+  const estrela = await conversaComEstrela(jid).catch(() => true)   // na dúvida, não envia
+  const regs = await lerRegistros(200, { jid }).catch(() => null)
+  const idsDoAgente = new Set([...(regs ?? []).flatMap(r => r.ids ?? []), ...(cfg.agenteIds ?? [])])
+  const { data: nossas, error } = await supabase.from("whatsapp_mensagens").select("id, corpo, tipo").eq("jid", jid).eq("from_me", true).limit(500)
+  if (error) return "não consegui ler a conversa"
+  const ms = (nossas ?? []).filter(m => !ehMensagemAutomaticaDoWhatsapp(m.corpo, m.tipo))
+  return travaCampanha({
+    estrela, promessaAberta,
+    felipeEscreveu: ms.some(m => !idsDoAgente.has(m.id)),
+    jaOfereceuDigital: ms.some(m => falaDeDigital(m.corpo)),
+  })
 }
 
 async function lerCfg() {
@@ -36,6 +57,7 @@ export async function fila(cfg?: Cfg): Promise<Candidato[]> {
     ...(c.pedidosDigitais ?? []).map(p => p.jid),            // já recebeu orçamento digital
     ...Object.keys(e.enviados ?? {}), ...(e.pulados ?? []),
     ...Object.entries(c.vinculosWhatsapp ?? {}).filter(([, v]) => v).map(([j]) => j),   // ligado a um cliente
+    ...(c.promessasAbertas ?? []).map(p => p.jid),          // promessa em aberto: a conversa é do Felipe
   ])
   // O seu próprio número nunca entra
   const meu = await seuNumero().catch(() => null)
@@ -71,9 +93,12 @@ export async function talvezCampanhaDigital() {
     return { campanhaDigital: { ...x, proximaEm: proximoIntervalo() } }
   })
   if (!minha) return
-  const [alvo] = await fila(cfg)
-  if (!alvo) return
-  await enviarPara(alvo, cfg)
+  // O primeiro da fila que não é conversa do Felipe nem já recebeu o digital
+  for (const alvo of (await fila(cfg)).slice(0, MAX_CONFERIR)) {
+    if (await travaDoAlvo(alvo.jid, cfg)) continue
+    await enviarPara(alvo, cfg)
+    return
+  }
 }
 
 async function enviarPara(alvo: Candidato, cfg: Cfg) {

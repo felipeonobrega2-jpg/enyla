@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { candidato, ordenar, podeEnviar, textoComOrcamento, textoPergunta, emCampanha, enviadosHoje } from "@/app/lib/campanhaDigital"
+import { candidato, ordenar, podeEnviar, textoComOrcamento, textoPergunta, emCampanha, enviadosHoje, travaCampanha, falaDeDigital } from "@/app/lib/campanhaDigital"
 import type { DadosPedido } from "@/app/lib/atendente"
 
 const agora = new Date("2026-11-13T15:00:00Z").getTime()   // sexta, 12h em SP
@@ -55,5 +55,20 @@ describe("campanha digital: mensagens e ritmo", () => {
     const e = { enviados: { "1@x": { em: dias(3), tipo: "pergunta" as const } } }
     expect(emCampanha(e, "1@x", agora)).toBe(true)
     expect(emCampanha(e, "2@x", agora)).toBe(false)
+  })
+})
+
+describe("campanha digital: travas de 30/11", () => {
+  it("etiqueta Digital: já recebeu a oferta, não entra", () => {
+    expect(candidato(conv({ etiquetas: ["Digital", "Lead pequeno", "F2"] }), null, agora)).toBeNull()
+  })
+  it("conversa do Felipe ou que já falou de digital não recebe", () => {
+    expect(travaCampanha({})).toBeNull()
+    expect(travaCampanha({ estrela: true })).toMatch(/estrela/)
+    expect(travaCampanha({ felipeEscreveu: true })).toMatch(/Felipe escreveu/)
+    expect(travaCampanha({ promessaAberta: true })).toMatch(/promessa/)
+    expect(travaCampanha({ jaOfereceuDigital: true })).toMatch(/digital/)
+    expect(falaDeDigital("500 a gente faz em impressão digital, com a arte inclusa")).toBe(true)
+    expect(falaDeDigital("Quantas caixinhas você precisa?")).toBe(false)
   })
 })
