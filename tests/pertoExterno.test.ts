@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 const est = vi.hoisted(() => ({ tabelas: {} as Record<string, unknown[]>, escritas: [] as string[], cfg: {} as Record<string, unknown> }))
 vi.mock("@/app/lib/supabase", () => ({
@@ -20,7 +20,12 @@ const agora = new Date("2026-11-24T15:00:00Z").getTime()
 const dia = (n: number) => new Date(agora - n * 86_400_000).toISOString()
 const conv = (p: Record<string, unknown>) => ({ jid: "1@s.whatsapp.net", nome: "Ana Souza", etiquetas: ["ICP"], status_lead: "mql", ultima_at: dia(1), ultima_recebida_at: dia(1), ultima_enviada_at: dia(2), ...p })
 
+// Relógio parado no "agora" do teste: as janelas de dias da lista não podem vencer com o calendário
+afterEach(() => { vi.useRealTimers() })
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] })
+  vi.setSystemTime(agora)
   est.escritas = []
   est.cfg = { vinculosWhatsapp: {}, pedidosDigitais: [{ id: "DIG-0007", jid: "b@s.whatsapp.net", em: dia(10), status: "producao" }] }
   est.tabelas = {
