@@ -5,7 +5,7 @@ import { unpackTerceirizado } from "./lib/kanbanUnpack"
 import { idsNeutros } from "./lib/financeiro"
 import { gravarPerda, podeExcluirDefinitivo } from "./lib/perdido"
 import React, { useState, useCallback, useEffect, useRef, useMemo } from "react"
-import { Layers, ShoppingBag, Ruler, Calculator, Check, Factory, LayoutDashboard, FileText, Package, Users, Wallet, BarChart3, Handshake, Megaphone, MessageCircle, Box, Lightbulb, Truck, Gauge, Printer , Scissors, Building2, ShieldCheck, Pin } from "lucide-react"
+import { CalendarDays, Layers, ShoppingBag, Ruler, Calculator, Check, Factory, LayoutDashboard, FileText, Package, Users, Wallet, BarChart3, Handshake, Megaphone, MessageCircle, Box, Lightbulb, Truck, Gauge, Printer , Scissors, Building2, ShieldCheck, Pin } from "lucide-react"
 import { IdeiasView } from "./components/IdeiasView"
 import { EscritorioView } from "./components/EscritorioView"
 import { PendenciasFelipeView } from "./components/PendenciasFelipeView"
@@ -108,6 +108,7 @@ import { parseDXF, DXFResult, caixaDoDxf } from "./lib/dxf"
 import { nomeDoDesenho, facasParaPedido, type FacaSugerida, type Desenho } from "./lib/biblioteca"
 import type { DXFGeo } from "./LayoutChapaVisual"
 import { CondicaoPagamentoCampo } from "./components/CondicaoPagamentoCampo"
+import { CalendarioView } from "./components/CalendarioView"
 import { textoCondicao } from "./lib/condicaoPagamento"
 
 const FORM_INICIAL: FormData = {
@@ -184,7 +185,7 @@ function NavGroup({ label }: { label: string }) {
 // ─── App ─────────────────────────────────────────────────────────────────────
 const urlDaAba = (v: string) => { const q = new URLSearchParams(window.location.search); q.set("aba", v); return `${window.location.pathname}?${q.toString()}${window.location.hash}` }
 // Telas do sistema (a aba fica na URL, ?aba=..., para o voltar/avançar do navegador andar entre elas)
-const VIEWS: string[] = ["orcamento","orcamentos","historico","clientes","forma","config","dashboard","parceiros","financeiro","conquistas","terceirizados","pedidos","meta","whatsapp","fornecedores","painel","ideias","entregas","gastos","digital","cx-pedidos","cx-chapas","cx-facas","cx-custos","biblioteca","escritorio","dados","pendencias-felipe"]
+const VIEWS: string[] = ["orcamento","orcamentos","historico","clientes","forma","config","dashboard","parceiros","financeiro","conquistas","terceirizados","pedidos","meta","whatsapp","fornecedores","painel","ideias","entregas","gastos","digital","cx-pedidos","cx-chapas","cx-facas","cx-custos","biblioteca","escritorio","dados","pendencias-felipe","calendario"]
 
 export default function Home() {
   const [form, setForm]       = useState<FormData>(FORM_INICIAL)
@@ -208,7 +209,7 @@ export default function Home() {
   const [editandoHistorico, setEditandoHistorico] = useState<string | null>(null)
   const [kanban, setKanban]   = useState<KanbanCard[]>([])
   const [contador, setContador] = useState<number>(0)
-  const [view, setView]       = useState<"orcamento" | "orcamentos" | "historico" | "clientes" | "forma" | "config" | "dashboard" | "parceiros" | "financeiro" | "conquistas" | "terceirizados" | "pedidos" | "meta" | "whatsapp" | "fornecedores" | "painel" | "ideias" | "entregas" | "gastos" | "digital" | "cx-pedidos" | "cx-chapas" | "cx-facas" | "cx-custos" | "biblioteca" | "escritorio" | "dados" | "pendencias-felipe">("painel")
+  const [view, setView]       = useState<"orcamento" | "orcamentos" | "historico" | "clientes" | "forma" | "config" | "dashboard" | "parceiros" | "financeiro" | "conquistas" | "terceirizados" | "pedidos" | "meta" | "whatsapp" | "fornecedores" | "painel" | "ideias" | "entregas" | "gastos" | "digital" | "cx-pedidos" | "cx-chapas" | "cx-facas" | "cx-custos" | "biblioteca" | "escritorio" | "dados" | "pendencias-felipe" | "calendario">("painel")
   const viewRef = useRef(view)
   const [perfilClienteExterno, setPerfilClienteExterno] = useState<string | null>(null)
   const [config, setConfig]   = useState<Configuracoes>(CONFIG_PADRAO)
@@ -1895,6 +1896,8 @@ export default function Home() {
           </>) : (<>
           <NavItem active={view === "painel"} onClick={() => navigate("painel")} label="Painel"
             icon={<LayoutDashboard className="w-4 h-4" strokeWidth={1.8} />} />
+          <NavItem active={view === "calendario"} onClick={() => navigate("calendario")} label="Calendário"
+            icon={<CalendarDays className="w-4 h-4" strokeWidth={1.8} />} />
 
           <NavGroup label="Vendas" />
           <NavItem active={view === "orcamentos" || view === "historico" || view === "orcamento"} onClick={() => navigate("orcamentos")} label="Orçamentos"
@@ -3062,6 +3065,8 @@ export default function Home() {
                 ltvPorCampanha={ltvPorCampanha}
                 margemPorCampanha={margemPorCampanha}
               />
+          ) : view === "calendario" ? (
+            <CalendarioView kanban={kanban} lancamentos={lancamentosOffset} config={config} onAbrirCard={abrirDetalheCard} />
           ) : view === "entregas" ? (
             <EntregasView key={entregasPrefill ? JSON.stringify(entregasPrefill) : "entregas"} config={config} kanban={kanban} lancamentos={lancamentosOffset} clientes={clientes} isDark={isDark}
               prefill={entregasPrefill}
