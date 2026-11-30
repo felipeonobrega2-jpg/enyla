@@ -24,7 +24,7 @@ describe("calendário", () => {
   })
   it("volta do fornecedor só do que não foi recebido", () => {
     const ev = eventosDoSistema({ hoje: "2026-11-30", kanban: [], lancamentos: [],
-      fornecedores: [{ id: "f", nome: "Jerograf", ativo: true, servicos: {} }],
+      fornecedores: [{ id: "f", nome: "Jerograf", ativo: true, servicos: {} } as never],
       movimentos: [
         { id: "m1", pedidoKey: "k", pedidoLabel: "ORC-1", fornecedorId: "f", etapa: "impressao" as never, enviadoEm: "2026-11-25", prazoPrevisto: "2026-12-02" },
         { id: "m2", pedidoKey: "k", pedidoLabel: "ORC-2", fornecedorId: "f", etapa: "impressao" as never, enviadoEm: "2026-11-25", prazoPrevisto: "2026-12-02", recebidoEm: "2026-11-29" },
