@@ -7,14 +7,15 @@ import { lerCfg, gravarCfg, registrar, lerConversa, aplicar, enviar, CfgAgente }
 import { valoresEmReais, filtroEfetivo, PerfilLead } from "./agenteLeads"
 import {
   ETIQUETA_REATIVACAO, POR_DIA_PADRAO, MINUTOS_ENTRE_ENVIOS, DIAS_MAXIMO, DIAS_ORCAMENTO_SEM_RESPOSTA, DIAS_ORCAMENTO_ABERTO, HistoricoCliente,
-  motivoReativacao, tentouHaPouco, horarioDeReativacao, travaDaReativacao,
+  motivoReativacao, tentouHaPouco, horarioDeReativacao, travaDaReativacao, digitalForaDaFila, LinhaReativacao,
 } from "./reativacao"
 import { clienteDaConversa, ligacaoForte } from "./vinculoWhatsapp"
+import { pedidoPendente } from "./digital"
 import { nomeChave, parseData } from "./negocio"
 import { COL_FECHADO, COL_ENTREGUE, COL_HOT } from "../types"
 
 export type CfgReativacao = {
-  reativacaoAuto?: { ligado: boolean; porDia?: number }
+  reativacaoAuto?: { ligado: boolean; porDia?: number; linhas?: LinhaReativacao[] }
   reativacaoPulados?: Record<string, string>      // jid → quando você pulou
   reativacaoProximaEm?: string                     // modo sozinho: a próxima não sai antes disso
 }
@@ -52,7 +53,11 @@ async function historicos(): Promise<{ nomes: string[]; porCliente: Map<string, 
   return { nomes: [...new Set((cards ?? []).map(c => c.nomeCliente).filter(Boolean))] as string[], porCliente }
 }
 
-export async function candidatos(cfg?: Cfg): Promise<Candidato[]> {
+const digitalDoLead = (cfg: Cfg, c: { jid: string; etiquetas?: string[] | null }) =>
+  digitalForaDaFila(c, (cfg.agenteLog ?? []).find(l => l.jid === c.jid)?.perfil, pedidoPendente(cfg.pedidosDigitais, c.jid), cfg.reativacaoAuto?.linhas)
+
+// foraDigital: quantos candidatos saíram por serem do Digital (só leitura, para o GET)
+export async function candidatos(cfg?: Cfg, contagem?: { foraDigital: number }): Promise<Candidato[]> {
   cfg ??= await lerCfg() as Cfg
   const desde = new Date(Date.now() - DIAS_MAXIMO * 86_400_000).toISOString()
   // Orçamento sem resposta entra com 2 dias; os outros motivos pedem 10 (motivoReativacao decide)
@@ -73,6 +78,7 @@ export async function candidatos(cfg?: Cfg): Promise<Candidato[]> {
     const hist = cli && ligacaoForte(c, cli) ? porCliente.get(nomeChave(cli.nome)) ?? null : null
     const m = motivoReativacao(c, Date.now(), hist)
     if (!m || tentouHaPouco(ultimaRetomada.get(c.jid)) || tentouHaPouco(cfg.reativacaoPulados?.[c.jid])) continue
+    if (digitalDoLead(cfg, c)) { if (contagem) contagem.foraDigital++; continue }
     const deQuem = !c.ultima_recebida_at && !c.ultima_enviada_at ? null : (c.ultima_enviada_at ?? "") >= (c.ultima_recebida_at ?? "") ? "voce" : "cliente"
     out.push({ jid: c.jid, nome: c.nome || cli?.nome || null, motivo: m.motivo, paradoDias: m.paradoDias, prioridade: m.prioridade, ultimaMsg: c.ultima_msg, ultimaDeQuem: deQuem })
   }
@@ -136,6 +142,9 @@ export async function talvezReativar() {
       await registrar({ em: new Date().toISOString(), jid: c.jid, nome: c.nome, perfil: p.perfil, enviou: false, texto: p.texto, passo: "Reativação segurada", motivo: p.trava })
       continue
     }
+    // Guarda final: lead do Digital não recebe retomada automática
+    const conv = await lerConversa(c.jid)
+    if (!conv || digitalDoLead(cfg, conv)) continue
     await enviarRetomada(c.jid, p.texto, "agente", PERFIL[c.motivo])
     return
   }

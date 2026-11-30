@@ -303,6 +303,14 @@ export const FOLLOWUP_DIGITAL_LIGADO = false
 
 // Lead Digital = o mesmo critério que o agente já usa (agenteAuto, retomada e envio): etiqueta "Digital" ou último
 // perfil do agente "pequeno". Pedido Digital pendente (aguardando sinal) também conta. Offset não entra.
+export function ehLeadDigital(
+  c: { etiquetas?: string[] | null },
+  perfilDoLog: string | null | undefined,
+  pedido: unknown,
+): boolean {
+  return !!pedido || (c.etiquetas ?? []).includes("Digital") || perfilDoLog === "pequeno"
+}
+
 export function followUpDigitalBarrado(
   c: { etiquetas?: string[] | null },
   perfilDoLog: string | null | undefined,
@@ -310,7 +318,7 @@ export function followUpDigitalBarrado(
   ligado: boolean = FOLLOWUP_DIGITAL_LIGADO,
 ): boolean {
   if (ligado) return false
-  return !!pedido || (c.etiquetas ?? []).includes("Digital") || perfilDoLog === "pequeno"
+  return ehLeadDigital(c, perfilDoLog, pedido)
 }
 
 // Reenvio do orçamento com os valores (quem recebeu só o link, ou a mensagem não apareceu): uma vez por pedido

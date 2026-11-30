@@ -1,3 +1,4 @@
+import { ehLeadDigital } from "./digital"
 // Reativação: bons negócios (MQL, ICP, lead médio, oportunidade) cuja conversa parou. A IA escreve uma retomada
 // curta como você; sai com um clique seu ou, ligado, sozinha — poucas por dia, espaçadas, em horário comercial.
 // Quando o contato responde, ele volta para MQL e você recebe o aviso no WhatsApp: daí em diante é você.
@@ -102,4 +103,16 @@ export function textoAvisoReativacao(a: { nome: string | null; telefone: string 
     "É com você.",
     a.telefone ? `wa.me/${a.telefone}` : null,
   ].filter(Boolean).join("\n")
+}
+
+// Reativação automática: linhas atendidas. Padrão ["offset"] (Digital fora); Digital só entra se "digital" estiver na lista.
+export type LinhaReativacao = "offset" | "digital"
+export const LINHAS_REATIVACAO: LinhaReativacao[] = ["offset", "digital"]
+export function digitalForaDaFila(
+  c: { etiquetas?: string[] | null },
+  perfilDoLog: string | null | undefined,
+  pedido: unknown,
+  linhas?: LinhaReativacao[],
+): boolean {
+  return !(linhas ?? ["offset"]).includes("digital") && ehLeadDigital(c, perfilDoLog, pedido)
 }
