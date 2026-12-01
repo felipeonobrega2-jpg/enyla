@@ -14,7 +14,8 @@ import type { DadosPedido } from "./atendente"
 import {
   EstadoCampanha, ConvCampanha, Candidato, candidato, ordenar, podeEnviar, proximoIntervalo, enviadosHoje, POR_DIA_PADRAO,
   travaCampanha, falaDeDigital, modoCampanha, textoDoEnvio, jidsForaDaFila, foraDaCampanhaV2, grupoDeJids, mascararJid,
-  medicaoV2, REGRA_LEAD_NOVO, CORTE_V2_PADRAO, HORA_INICIO, HORA_FIM, type PedidoMedicao, type RespostaMedicao,
+  medicaoV2, REGRA_LEAD_NOVO, CORTE_V2_PADRAO, HORA_INICIO, HORA_FIM, MAX_CONFERIR,
+  type PedidoMedicao, type RespostaMedicao,
 } from "./campanhaDigital"
 import { CONFERIR_PADRAO, CONFERIR_MAX } from "./campanhaDigitalExterno"
 
@@ -25,8 +26,6 @@ type Cfg = Record<string, unknown> & {
   agenteIds?: string[]; promessasAbertas?: { jid: string }[]
   apelidosWhatsapp?: Record<string, string>
 }
-
-const MAX_CONFERIR = 25                                  // candidatos conferidos por rodada (cabe no minuto da Vercel)
 
 // Conversa do Felipe ou que já recebeu o digital? (lê as mensagens; null = pode)
 export async function travaDoAlvo(jid: string, cfg: Cfg): Promise<string | null> {
@@ -97,8 +96,9 @@ export async function talvezCampanhaDigital() {
     return { campanhaDigital: { ...x, proximaEm: proximoIntervalo() } }
   })
   if (!minha) return
-  // O primeiro da fila que não é conversa do Felipe nem já recebeu o digital
-  for (const alvo of (await fila(cfg)).slice(0, MAX_CONFERIR)) {
+  // Percorre a fila até achar alguém que passe das travas (não para no topo se os primeiros forem barrados)
+  const f = await fila(cfg)
+  for (const alvo of f.slice(0, MAX_CONFERIR)) {
     if (await travaDoAlvo(alvo.jid, cfg)) continue
     await enviarPara(alvo, cfg)
     return

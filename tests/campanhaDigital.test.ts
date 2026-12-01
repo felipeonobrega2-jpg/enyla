@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { candidato, ordenar, podeEnviar, textoComOrcamento, textoPergunta, emCampanha, enviadosHoje, travaCampanha, falaDeDigital, textoDoEnvio, mascararJid, jidExcluidoPorFinal, foraDaCampanhaV2, grupoDeJids, jaRecebeuEnvio, medicaoV2, modoCampanha, REGRA_LEAD_NOVO } from "@/app/lib/campanhaDigital"
+import { candidato, ordenar, podeEnviar, textoComOrcamento, textoPergunta, emCampanha, enviadosHoje, travaCampanha, falaDeDigital, textoDoEnvio, mascararJid, jidExcluidoPorFinal, foraDaCampanhaV2, grupoDeJids, jaRecebeuEnvio, medicaoV2, modoCampanha, REGRA_LEAD_NOVO, escolherDaFila, MAX_CONFERIR } from "@/app/lib/campanhaDigital"
 import type { DadosPedido } from "@/app/lib/atendente"
 
 const agora = new Date("2026-11-13T15:00:00Z").getTime()   // sexta, 12h em SP
@@ -149,5 +149,44 @@ describe("campanha digital v2: medição por envio", () => {
     expect(r.porDia[0]).toMatchObject({ dia: "2026-12-01", enviados: 1, responderam: 1, orcamentos: 2, valorOrcamentos: 600, sinalPago: 1, valorSinal: 100 })
     expect(r.porDia[1]).toMatchObject({ dia: "2026-12-02", enviados: 1, responderam: 0, orcamentos: 1, valorOrcamentos: 300, sinalPago: 1, valorSinal: 150 })
     expect(r.total).toMatchObject({ dia: "total", enviados: 2, responderam: 1, orcamentos: 3, valorOrcamentos: 900, sinalPago: 2, valorSinal: 250 })
+  })
+})
+
+
+describe("campanha digital v2: rodada não trava no topo da fila", () => {
+  const fila = (n: number) => Array.from({ length: n }, (_, i) => ({ jid: `${i + 1}@x` }))
+  it("pula os primeiros barrados e escolhe o primeiro que passa das travas", () => {
+    const felipe = "o Felipe escreveu nesta conversa: fica com ele"
+    const travaDe = (a: { jid: string }) => Number(a.jid.split("@")[0]) <= 25 ? felipe : null
+    const r = escolherDaFila(fila(61), travaDe, 100)
+    expect(r.escolhido).toEqual({ jid: "26@x" })
+    expect(r.conferidos).toBe(26)
+    expect(r.barrados[felipe]).toBe(25)
+  })
+  it("não escolhe ninguém se todos os conferidos forem barrados, e respeita o teto", () => {
+    const r = escolherDaFila(fila(61), () => "já recebeu a oferta do digital", 25)
+    expect(r.escolhido).toBeNull()
+    expect(r.conferidos).toBe(25)
+    expect(r.barrados["já recebeu a oferta do digital"]).toBe(25)
+  })
+  it("não enfraquece as travas: quem tem estrela, promessa ou oferta Digital nunca é escolhido", () => {
+    const travaDe = (a: { jid: string }) => ({
+      "1@x": "conversa com estrela: fica com o Felipe",
+      "2@x": "promessa em aberto na conversa: fica com o Felipe",
+      "3@x": "já recebeu a oferta do digital",
+    }[a.jid] ?? null)
+    const r = escolherDaFila([{ jid: "1@x" }, { jid: "2@x" }, { jid: "3@x" }, { jid: "4@x" }], travaDe)
+    expect(r.escolhido).toEqual({ jid: "4@x" })
+    expect(r.barrados).toEqual({
+      "conversa com estrela: fica com o Felipe": 1,
+      "promessa em aberto na conversa: fica com o Felipe": 1,
+      "já recebeu a oferta do digital": 1,
+    })
+  })
+  it("o teto da rodada é 100", () => {
+    expect(MAX_CONFERIR).toBe(100)
+    const r = escolherDaFila(fila(200), () => "o Felipe escreveu nesta conversa: fica com ele")
+    expect(r.escolhido).toBeNull()
+    expect(r.conferidos).toBe(100)
   })
 })

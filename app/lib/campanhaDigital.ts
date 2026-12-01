@@ -249,3 +249,22 @@ export function medicaoV2(opts: {
   const lista = [...porDia.values()].sort((a, b) => a.dia.localeCompare(b.dia))
   return { porDia: lista, total: somarPlacar(lista, "total") }
 }
+
+// Por rodada, confere até este tanto da fila (não só o topo). Travas do #307 não mudam: quem é barrado é pulado,
+// a rodada segue até achar um elegível ou esgotar o limite. 100 cabe no webhook com maxDuration 120s.
+export const MAX_CONFERIR = 100
+
+export type EscolhaFila<T> = { escolhido: T | null; conferidos: number; barrados: Record<string, number> }
+
+// Percorre a fila, aplica a trava em cada um, e devolve o primeiro que passa (ou nenhum).
+export function escolherDaFila<T>(fila: T[], travaDe: (alvo: T) => string | null, max = MAX_CONFERIR): EscolhaFila<T> {
+  const barrados: Record<string, number> = {}
+  let conferidos = 0
+  for (const alvo of fila.slice(0, Math.max(0, max))) {
+    conferidos++
+    const trava = travaDe(alvo)
+    if (trava) { barrados[trava] = (barrados[trava] ?? 0) + 1; continue }
+    return { escolhido: alvo, conferidos, barrados }
+  }
+  return { escolhido: null, conferidos, barrados }
+}

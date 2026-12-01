@@ -8,10 +8,11 @@ describe("porta ?o=campanha_digital", () => {
     expect(AJUDA_CAMPANHA_DIGITAL).toMatch(/Não envia/)
     expect(AJUDA_CAMPANHA_DIGITAL).not.toMatch(/enyla_[a-z]{3}_/)
   })
-  it("conferir= fica entre 0 e 40, padrão 25", () => {
+  it("conferir= fica entre 0 e 150, padrão 25", () => {
     expect(lerConferir(new URLSearchParams())).toBe(25)
     expect(lerConferir(new URLSearchParams("conferir=10"))).toBe(10)
-    expect(lerConferir(new URLSearchParams("conferir=99"))).toBe(40)
+    expect(lerConferir(new URLSearchParams("conferir=99"))).toBe(99)
+    expect(lerConferir(new URLSearchParams("conferir=200"))).toBe(150)
     expect(lerConferir(new URLSearchParams("conferir=-1"))).toBe(25)
     expect(lerConferir(new URLSearchParams("conferir=abc"))).toBe(25)
   })
