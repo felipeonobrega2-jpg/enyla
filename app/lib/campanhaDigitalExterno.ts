@@ -5,9 +5,9 @@ import type { IdDiretor } from "./diretoria"
 
 export const PODEM_LER_CAMPANHA_DIGITAL: IdDiretor[] = ["cmo", "cco", "cto"]
 export const CONFERIR_PADRAO = 25
-export const CONFERIR_MAX = 40
+export const CONFERIR_MAX = 150
 
-export const AJUDA_CAMPANHA_DIGITAL = "SÓ AS CHAVES DA CMO, DA CCO E DO CTO (as outras recebem 403): leitura da Campanha digital v2. Não envia, não grava, não liga e não desliga. Jid só mascarado (*** e os 4 últimos dígitos; sem nome). Opcional conferir= (padrão 25, máximo 40): quantos da fila são conferidos pelas travas agora. Resposta { ligada, modo, porDia, corte, regra, janela, naFila, conferidos, entrariamHoje: [{ jidMascarado, motivo, cotavel }], barrados, exclusoes, medicao: { porDia, total } }. medicao (só envios versao=v2, com apelido @lid): enviados, responderam depois do envio, orcamentos (número e valor dos DIG-), sinalPago (número e valor do sinal)."
+export const AJUDA_CAMPANHA_DIGITAL = "SÓ AS CHAVES DA CMO, DA CCO E DO CTO (as outras recebem 403): leitura da Campanha digital v2. Não envia, não grava, não liga e não desliga. Jid só mascarado (*** e os 4 últimos dígitos; sem nome). Opcional conferir= (padrão 25, máximo 150): quantos da fila são conferidos pelas travas agora. Resposta { ligada, modo, porDia, corte, regra, janela, naFila, conferidos, entrariamHoje: [{ jidMascarado, motivo, cotavel }], barrados, exclusoes, medicao: { porDia, total } }. medicao (só envios versao=v2, com apelido @lid): enviados, responderam depois do envio, orcamentos (número e valor dos DIG-), sinalPago (número e valor do sinal)."
 
 export function lerConferir(q: URLSearchParams) {
   const bruto = q.get("conferir")

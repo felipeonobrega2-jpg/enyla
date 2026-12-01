@@ -21,8 +21,9 @@ import { talvezMoverRegistroAntigo } from "@/app/lib/agenteAuto"
 import { talvezClassificarLeads, talvezAvisarMqlEsperando } from "@/app/lib/classificarLeadServidor"
 import { talvezAvisarOrcamentoAtrasando } from "@/app/lib/hojeServidor"
 
-// Espera do modo automático (o lead termina de digitar) + resposta da IA + envio
-export const maxDuration = 60
+// Espera do modo automático (o lead termina de digitar) + resposta da IA + envio.
+// 120s: a Campanha digital v2 confere até 100 da fila pelas travas, não só os 25 primeiros.
+export const maxDuration = 120
 
 let ultimaRodada = 0
 
