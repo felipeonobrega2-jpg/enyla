@@ -206,7 +206,11 @@ export async function GET(req: NextRequest) {
     })
   }
   return NextResponse.json({ erro: "o: empresa, detalhe, conversa, perto, historico_offset, prazos_fornecedores (só COO e CTO), propostas, parceiros (CCO e CMO) ou financeiro ou custo_lote (só CFO)" }, { status: 400 })
+}
+
+export async function POST(req: NextRequest) {
   const c = await entrar(req)
+  if (c instanceof NextResponse) return c
   const diretor = c.diretor
   const b = await req.json().catch(() => null) as (Record<string, unknown> & { acao?: string; texto?: string }) | null
   if (!b?.acao) return NextResponse.json({ erro: "Mande { acao, ... } em JSON." }, { status: 400 })
