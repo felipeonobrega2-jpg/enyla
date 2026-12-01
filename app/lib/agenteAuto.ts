@@ -643,7 +643,11 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
   // 19/11, depois da recuperação o cliente respondia e a próxima resposta só saía 20 min depois, pelo vigia
   const agenteAtendendo = (cfg.agenteLog ?? []).some(l => l.jid === jid && l.enviou && Date.now() - new Date(l.em).getTime() < 48 * 3_600_000)
   const conversaNova = (!!primeira && Date.now() - new Date(primeira.ts).getTime() < DIAS_CONVERSA_NOVA * 86_400_000)
-    || agenteAtendendo || emCampanha((cfg as { campanhaDigital?: EstadoCampanha }).campanhaDigital, jid)
+    || agenteAtendendo || emCampanha(
+      (cfg as { campanhaDigital?: EstadoCampanha; apelidosWhatsapp?: Record<string, string> }).campanhaDigital,
+      jid, Date.now(),
+      (cfg as { apelidosWhatsapp?: Record<string, string> }).apelidosWhatsapp,
+    )
   const c = await lerConversa(jid)
   if (!c) return
   // Estrela do Felipe no "Perto de você": o Atendente não entra (nem etiqueta, nem IA, nem envio)
