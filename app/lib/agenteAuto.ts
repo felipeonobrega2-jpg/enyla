@@ -102,12 +102,20 @@ export const lerConversa = async (jid: string) =>
 // ── Etiquetas no WhatsApp Business (Evolution). Só funciona com etiquetas criadas no app com o mesmo nome. ──
 type EtiquetaWa = { id: string; name: string }
 let cacheWa: { em: number; lista: EtiquetaWa[] } | null = null
-async function etiquetasDoWhatsapp() {
-  if (cacheWa && Date.now() - cacheWa.em < 10 * 60_000) return cacheWa.lista
-  const r = await evo<EtiquetaWa[]>("/label/findLabels/{i}")
-  cacheWa = { em: Date.now(), lista: Array.isArray(r.corpo) ? r.corpo : [] }
-  return cacheWa.lista
+// Lista vazia ou erro não ficam guardados (o Felipe cria a etiqueta e tenta de novo na hora)
+async function lerEtiquetasDoWhatsapp(): Promise<{ lista: EtiquetaWa[]; erro?: string }> {
+  if (cacheWa && Date.now() - cacheWa.em < 10 * 60_000) return { lista: cacheWa.lista }
+  const r = await evo<EtiquetaWa[] | { message?: unknown; response?: { message?: unknown } }>("/label/findLabels/{i}")
+  if (!r.ok || !Array.isArray(r.corpo)) {
+    const c = r.corpo as { message?: unknown; response?: { message?: unknown } } | null
+    const msg = c ? JSON.stringify(c.response?.message ?? c.message ?? c).slice(0, 200) : ""
+    return { lista: [], erro: r.status ? `o WhatsApp (Evolution) respondeu ${r.status}${msg ? `: ${msg}` : ""}` : "sem conexão com o WhatsApp (Evolution)" }
+  }
+  const lista = r.corpo.filter(l => l && l.id && l.name)
+  if (lista.length) cacheWa = { em: Date.now(), lista }
+  return { lista }
 }
+async function etiquetasDoWhatsapp() { return (await lerEtiquetasDoWhatsapp()).lista }
 async function sincronizarNoWhatsapp(number: string, antes: string[], depois: string[]) {
   const mudancas = [
     ...depois.filter(e => !antes.includes(e)).map(e => ({ e, action: "add" })),
@@ -128,8 +136,10 @@ export async function enviarEtiquetasAoWhatsapp(pagina: number, tamanho = 30) {
   const nomes = Object.keys(COR_ETIQUETA_AGENTE)
   const { data, count } = await supabase.from("whatsapp_conversas").select("jid, telefone, etiquetas", { count: "exact" })
     .overlaps("etiquetas", nomes).order("jid").range(pagina * tamanho, pagina * tamanho + tamanho - 1)
-  const lista = await etiquetasDoWhatsapp().catch(() => [])
-  if (!lista.length) return { feitas: 0, total: count ?? 0, mais: false, erro: "Não achei etiquetas no seu WhatsApp Business. Crie no app as etiquetas com os mesmos nomes." }
+  cacheWa = null   // o botão sempre olha a lista atual
+  const { lista, erro } = await lerEtiquetasDoWhatsapp().catch(() => ({ lista: [] as EtiquetaWa[], erro: "falha ao ler as etiquetas" }))
+  if (erro) return { feitas: 0, total: count ?? 0, mais: false, erro: `Não consegui ler as etiquetas do WhatsApp: ${erro}.` }
+  if (!lista.length) return { feitas: 0, total: count ?? 0, mais: false, erro: "O WhatsApp conectado ao sistema não devolveu nenhuma etiqueta. Se você já criou no app, edite uma delas (mude a cor e salve) para o WhatsApp avisar o sistema, e tente de novo." }
   const faltando = nomes.filter(n => !lista.some(l => l.name?.trim().toLowerCase() === n.toLowerCase()))
   const fila = [...(data ?? [])]
   await Promise.all(Array.from({ length: 5 }, async () => {
