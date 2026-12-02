@@ -843,7 +843,7 @@ function ListaTab({ lista, busca, expanded, concluidos, hoje, receitaTotal, cust
               {onCopiarPedido && (
                 <button
                   onClick={e => { e.stopPropagation(); onCopiarPedido(entry) }}
-                  title="Duplicar pedido"
+                  title="Repetir pedido: cria um orçamento novo igual a este"
                   className="shrink-0 opacity-0 group-hover/row:opacity-100 transition-opacity duration-150 p-1.5 rounded-lg hover:bg-[rgba(132,86,232,0.12)]"
                   style={{ color: "#8456e8" }}
                 >
