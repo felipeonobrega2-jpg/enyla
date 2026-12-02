@@ -954,40 +954,69 @@ export default function Home() {
     }).catch(() => {})
   }
 
+  // Repetir um pedido: cria um orçamento NOVO igual (número novo, mesmo orçamento salvo), em Orçamentos.
+  // 02/12/2026: o botão criava uma cópia por clique com o MESMO número (o Felipe clicou 11 vezes sem ver o que fazia)
+  // e número repetido quebra a página de aprovação e o rastreio. Agora pergunta antes, uma cópia por vez, número novo.
+  const copiandoRef = useRef(false)
   async function copiarPedido(entry: OrderEntry) {
-    const agora = new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })
-    const copias: KanbanCard[] = entry.cards.map(c => ({
-      ...c,
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      coluna: 0,
-      data: agora,
-      dataFechamento: undefined,
-      dataEntregaPrevista: undefined,
-      dataEntregaReal: undefined,
-      prazoRecebimentoInterno: undefined,
-      loteId: undefined,
-      loteNumero: undefined,
-      prazos: undefined,
-      motivoPerdido: undefined,
-    }))
+    if (copiandoRef.current || !entry.cards.length) return
+    const nomes = [...new Set(entry.cards.map(c => c.numero))].join(", ")
+    if (!window.confirm(`Criar um orçamento novo igual a ${nomes} (${entry.cards[0].nomeCliente})?\n\nEle vai para Orçamentos com número novo, para você ajustar e enviar. O pedido original não muda.`)) return
+    copiandoRef.current = true
+    try {
+      const agora = new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      const copias: KanbanCard[] = []
+      for (const c of entry.cards) {
+        // Número reservado no servidor, como num orçamento novo
+        const r = await fetch("/api/historico/numero", { method: "POST" }).catch(() => null)
+        const j = r?.ok ? await r.json().catch(() => null) as { numero?: string; contador?: number } | null : null
+        if (!j?.numero) { showToast("Não consegui reservar o número do orçamento agora. Nada foi copiado: tente de novo."); return }
+        if (j.contador) setContador(j.contador)
+        // O orçamento salvo (proposta, PDF, aprovação) vai junto com o número novo
+        const hist = historico.find(h => h.numero === c.numero)
+        if (hist) {
+          const item = { form: { ...hist.form }, calculo: hist.calculo, data: new Date().toLocaleString("pt-BR"), numero: j.numero }
+          setHistorico(prev => [item, ...prev])
+          await fetch("/api/historico", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(item) }).catch(() => {})
+        }
+        copias.push({
+          ...c,
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          numero: j.numero,
+          coluna: 0,
+          data: agora,
+          dataFechamento: undefined,
+          dataEntregaPrevista: undefined,
+          dataEntregaReal: undefined,
+          prazoRecebimentoInterno: undefined,
+          loteId: undefined,
+          loteNumero: undefined,
+          prazos: undefined,
+          motivoPerdido: undefined,
+        })
+      }
 
-    // Se era um lote com mais de 1 card, criar novo lote e associar as cópias
-    if (entry.tipo === "lote" && copias.length > 1) {
-      try {
-        const lote = await criarLote(copias[0].nomeCliente)
-        copias.forEach(c => { c.loteId = lote.id; c.loteNumero = lote.numero })
-      } catch { /* continua sem lote se falhar */ }
+      // Se era um lote com mais de 1 card, criar novo lote e associar as cópias
+      if (entry.tipo === "lote" && copias.length > 1) {
+        try {
+          const lote = await criarLote(copias[0].nomeCliente)
+          copias.forEach(c => { c.loteId = lote.id; c.loteNumero = lote.numero })
+        } catch { /* continua sem lote se falhar */ }
+      }
+
+      setKanban(prev => [...copias, ...prev])
+      await Promise.all(copias.map(c =>
+        fetch("/api/kanban", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(c),
+        }).catch(() => {})
+      ))
+      showToast(`Orçamento ${copias.map(c => c.numero).join(", ")} criado em Orçamentos.`)
+      navigate("orcamentos")
+    } finally {
+      copiandoRef.current = false
     }
-
-    setKanban(prev => [...copias, ...prev])
-    await Promise.all(copias.map(c =>
-      fetch("/api/kanban", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(c),
-      }).catch(() => {})
-    ))
-    showToast(`${copias.length === 1 ? "Pedido copiado" : `${copias.length} cards copiados`} para Orçamentos.`)
   }
 
   async function salvarDataFechamento(cardId: string, date: string) {
