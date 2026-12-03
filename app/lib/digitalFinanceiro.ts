@@ -53,13 +53,16 @@ export const mudou = (a: Partial<LancamentoFinanceiro>, b: Partial<LancamentoFin
 // Servidor: cria o que falta, atualiza o que mudou (custo da Villa acertado) e concilia o Pix com o banco
 export async function sincronizarDigitalNoFinanceiro(): Promise<{ criados: number; atualizados: number; conciliados: number } | string> {
   const { supabase } = await import("./supabase")
+  const { lerTodosLancamentos } = await import("./lancamentosServidor")
   const { lerConfig } = await import("./configAtomica")
   const cfg = await lerConfig<{ pedidosDigitais?: Pedido[] }>()
   const desejados = (cfg.pedidosDigitais ?? []).flatMap(p => lancamentosDoPedido(p))
   if (!desejados.length) return { criados: 0, atualizados: 0, conciliados: 0 }
-  const { data: existentes, error } = await supabase.from("LancamentoFinanceiro").select("id, valor, status, dataPagamento, dataVencimento").like("id", "dig-%").limit(5000)
-  if (error) return `erro: ${error.message}`
-  const ja = new Map((existentes ?? []).map(e => [e.id as string, e as Partial<LancamentoFinanceiro>]))
+  let existentes: Partial<LancamentoFinanceiro>[]
+  try {
+    existentes = await lerTodosLancamentos<Partial<LancamentoFinanceiro>>({ colunas: "id, valor, status, dataPagamento, dataVencimento", filtros: q => q.like("id", "dig-%") })
+  } catch (e) { return `erro: ${e instanceof Error ? e.message : String(e)}` }
+  const ja = new Map(existentes.map(e => [e.id as string, e as Partial<LancamentoFinanceiro>]))
   let criados = 0, atualizados = 0, conciliados = 0
   for (const l of desejados) {
     const { txBanco, ...linha } = l
