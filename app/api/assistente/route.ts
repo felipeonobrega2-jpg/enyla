@@ -1,5 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk"
 import { supabase } from "@/app/lib/supabase"
+import { lerTodosLancamentos } from "@/app/lib/lancamentosServidor"
 import { clienteClaude, erroClaude, FALLBACK, MODELO, MSG_RECUSA } from "@/app/lib/claude"
 import { calcularResumoFinanceiro } from "@/app/lib/financeiro"
 import type { KanbanCard, LancamentoFinanceiro, NegocioParceiro } from "@/app/types"
@@ -67,12 +68,12 @@ async function consultarDados() {
     supabase.from("PropostaCustom").select("*").order("createdAt", { ascending: false }),
     supabase.from("Parceiro").select("*").order("nome"),
     supabase.from("NegocioParceiro").select("*").order("criadoEm", { ascending: false }),
-    supabase.from("LancamentoFinanceiro").select("*").order("dataVencimento", { ascending: false }),
+    lerTodosLancamentos(),
     supabase.from("Lote").select("*").order("criadoEm", { ascending: false }),
   ])
 
   const kanbanData      = (kanban.data ?? []) as KanbanCard[]
-  const lancamentosData = (lancamentos.data ?? []) as LancamentoFinanceiro[]
+  const lancamentosData = lancamentos
   const negociosData    = (negocios.data ?? []) as NegocioParceiro[]
 
   return {

@@ -4,6 +4,7 @@
 import type { KanbanCard, LancamentoFinanceiro } from "@/app/types"
 import type { Configuracoes, GastoFixo } from "@/app/config"
 import { supabase } from "./supabase"
+import { lerTodosLancamentos } from "./lancamentosServidor"
 import { lerConfigLinha } from "./configAtomica"
 import { hoje, calcularResumoFinanceiro, dreDoPeriodo, idsNeutros, idsEntradaNaoReceita, lancamentoNeutro } from "./financeiro"
 import { ehPedidoDigital, type PedidoParaReceber } from "./receberDigital"
@@ -57,12 +58,12 @@ export function intervalo(nome: PeriodoNome, hojeIso = hoje()): Intervalo {
 export async function carregarFinanceiro(): Promise<Dados> {
   const [kanban, lancamentos, negocios, cfg] = await Promise.all([
     supabase.from("KanbanCard").select("*").order("createdAt", { ascending: false }),
-    supabase.from("LancamentoFinanceiro").select("*").order("dataVencimento", { ascending: false }),
+    lerTodosLancamentos(),
     supabase.from("NegocioParceiro").select("*"),
     lerConfigLinha(),
   ])
   return {
-    kanban: (kanban.data ?? []) as KanbanCard[], lancamentos: (lancamentos.data ?? []) as LancamentoFinanceiro[],
+    kanban: (kanban.data ?? []) as KanbanCard[], lancamentos,
     negocios: (negocios.data ?? []) as Negocio[], cfg: (cfg.data?.data ?? {}) as Cfg,
   }
 }

@@ -3,6 +3,7 @@
 // Da chave do link guardamos só o hash. Só roda no servidor.
 import { createHash, randomBytes, timingSafeEqual } from "crypto"
 import { supabase } from "./supabase"
+import { lerTodosLancamentos } from "./lancamentosServidor"
 import { lerCampos } from "./configAtomica"
 import { eventosDoSistema, type EventoCalendario } from "./calendario"
 import { lerIcs } from "./ical"
@@ -31,11 +32,13 @@ export async function eventosDaEnyla(hoje = hojeSP()): Promise<EventoCalendario[
   const [cards, lancs, cfg] = await Promise.all([
     supabase.from("KanbanCard").select("id, numero, nomeCliente, quantidade, preco, coluna, dataEntregaPrevista, dataEntregaReal")
       .gte("dataEntregaPrevista", de).lte("dataEntregaPrevista", ate),
-    supabase.from("LancamentoFinanceiro").select("id, tipo, descricao, valor, dataVencimento, status, nomeCliente, cardNumero, estornadoEm, unidade")
-      .neq("status", "pago").is("estornadoEm", null).gte("dataVencimento", de).lte("dataVencimento", ate).limit(2000),
+    lerTodosLancamentos<LancamentoFinanceiro>({
+      colunas: "id, tipo, descricao, valor, dataVencimento, status, nomeCliente, cardNumero, estornadoEm, unidade",
+      filtros: q => q.neq("status", "pago").is("estornadoEm", null).gte("dataVencimento", de).lte("dataVencimento", ate),
+    }),
     lerCampos<{ producao?: Partial<ConfigProducao> }>(["producao"]),
   ])
-  const lancamentos = ((lancs.data ?? []) as LancamentoFinanceiro[]).filter(l => (l.unidade ?? "offset") === "offset")
+  const lancamentos = lancs.filter(l => (l.unidade ?? "offset") === "offset")
   return eventosDoSistema({ kanban: (cards.data ?? []) as KanbanCard[], lancamentos, movimentos: cfg.producao?.movimentos, fornecedores: cfg.producao?.fornecedores, hoje })
 }
 
