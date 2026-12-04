@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useRef, useEffect, Fragment } from "react"
+import { useState, useRef, useEffect, Fragment, type ReactNode } from "react"
 import EnsinarIA from "./EnsinarIA"
 
 type AcaoPendente = { resumo: string; confirmToken: string; resolvida?: "confirmada" | "cancelada" }
@@ -66,7 +66,7 @@ function saveMsgs(msgs: Msg[]) {
   }
 }
 
-export default function FormaBubble({ apiKey }: { apiKey: string }) {
+export default function FormaBubble({ apiKey, acima }: { apiKey: string; acima?: ReactNode }) {
   const [open, setOpen]       = useState(false)
   const [msgs, setMsgs]       = useState<Msg[]>([])
   const [input, setInput]     = useState("")
@@ -269,6 +269,9 @@ export default function FormaBubble({ apiKey }: { apiKey: string }) {
           </div>
         </div>
       )}
+
+      {/* Botões acima da Forma (tarefas): somem enquanto a conversa está aberta, sem perder o estado */}
+      {acima && <div className={open ? "hidden" : ""}>{acima}</div>}
 
       {/* Bolinha flutuante */}
       <button

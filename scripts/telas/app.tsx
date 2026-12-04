@@ -36,6 +36,8 @@ import { EnviarWhatsapp } from "@/app/components/EnviarWhatsapp"
 import { PainelToken } from "@/app/components/MetaAdsView"
 import { FilaMensagens } from "@/app/components/FilaMensagens"
 import { EntregasView } from "@/app/components/EntregasView"
+import FormaBubble from "@/app/components/FormaBubble"
+import { TarefasBubble } from "@/app/components/TarefasBubble"
 import { AvisoWhatsapp } from "@/app/components/AvisoWhatsapp"
 import { PedidosUnificadoView } from "@/app/components/PedidosUnificadoView"
 import AgenteLeadsCard from "@/app/components/AgenteLeadsCard"
@@ -121,6 +123,18 @@ window.fetch = async (url: RequestInfo | URL, o?: RequestInit) => {
     { id: "2", atalho: "/pix", quando_usar: "Cobrar sinal", corpo: "Oi {{nome}}! Segue sua página com o Pix: {{pagina_cliente}}", ativa: true, ordem: 2 },
     { id: "3", atalho: "/m4", quando_usar: "Lead frio", corpo: "Olá {{nome}}! Passando pra saber se ainda tem interesse nas embalagens.", ativa: false, ordem: 4 },
   ]))
+  if (u.startsWith("/api/todoist")) {
+    if (tela.includes("ligar")) return new Response(JSON.stringify({ ligado: false, tarefas: [] }))
+    if (o?.method === "POST") return new Response(JSON.stringify({ ok: true, tarefa: { id: "n1", texto: "Nova", prioridade: 1, url: "#" } }))
+    const d = (n: number) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toLocaleDateString("sv-SE") }
+    return new Response(JSON.stringify({ ligado: true, tarefas: [
+      { id: "t1", texto: "Cobrar sinal da Perfumaria Modelo", data: d(-1), prioridade: 4, url: "#" },
+      { id: "t2", texto: "Ligar pro Maurício sobre a reposição", data: d(0), hora: "10:00", prioridade: 3, url: "#" },
+      { id: "t3", texto: "Revisar preço da laminação na Jacuna", data: d(0), prioridade: 1, url: "#" },
+      { id: "t4", texto: "Conferir fechamento do mês", data: d(2), prioridade: 2, repete: true, url: "#" },
+      { id: "t5", texto: "Pensar em kit de amostras para clientes novos", prioridade: 1, url: "#" },
+    ] }))
+  }
   if (u.startsWith("/api/calendario/link")) return new Response(JSON.stringify(o?.method === "POST" ? { ativo: true, url: "https://app.enyla.com.br/api/calendario/ics?k=Xy7kP2mQ9vL4tR8wZ1nB5cD3fG6hJ0sA" } : { ativo: false }))
   if (u.startsWith("/api/calendario/google?situacao")) return new Response(JSON.stringify({ ligado: false }))
   if (u.startsWith("/api/calendario/google")) {
@@ -756,6 +770,7 @@ function Telas() {
         enderecosClientes: { "ana cosmeticos": { texto: "Avenida Paulista, 1000 · Bela Vista · São Paulo - SP · 01310-100", lat: -23.5648, lng: -46.6519, recebedor: "Ana", telefone: "11988887777" } } }}
       prefill={{ pedido: { loteId: "l1", numero: "ANA-001", cliente: "Ana Cosméticos" } }} /></div>
     case "compositor-mic": return <div style={{ height: "100vh", display: "flex", flexDirection: "column", background: "#efeae2" }}><div style={{ flex: 1 }} /><Compositor jid="x" contato="Camilo" onOtimista={() => {}} onResultado={() => {}} /></div>
+    case "tarefas-escuro": case "tarefas-aberto-escuro": case "tarefas-ligar": return <div style={{ height: "100vh", background: "var(--bg-page)" }}><AvisoWhatsapp onAbrir={() => {}} /><FormaBubble apiKey="" acima={<TarefasBubble />} /></div>
     case "aviso": case "aviso-escuro": return <div style={{ height: "100vh", background: "var(--bg-page)" }}><AvisoWhatsapp onAbrir={() => {}} /></div>
     case "fila": case "fila-m": case "fila-ensinar": {
       const h = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString()
