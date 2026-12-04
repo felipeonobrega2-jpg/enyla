@@ -76,6 +76,7 @@ import { QuantidadesSugeridas } from "./components/QuantidadesSugeridas"
 import { candidatas, sugerirQuantidades, type SugestaoQtd } from "./lib/sugerirQuantidades"
 import FormaView from "./FormaView"
 import FormaBubble from "./components/FormaBubble"
+import { TarefasBubble } from "./components/TarefasBubble"
 import { brl, num } from "./utils"
 import { mensagemProposta, mensagemLote } from "./lib/mensagemProposta"
 import { FormSection, Label, NumberInput, Section, TH, TabelaRow, AnaliseEstrategica, EmptyState } from "./components/ui"
@@ -3647,7 +3648,7 @@ export default function Home() {
 
       {/* ── Forma — assistente flutuante ────────────────────────────────────── */}
       {/* Na tela do WhatsApp o botão flutuante cobriria o "enviar" */}
-      {view !== "whatsapp" && <FormaBubble apiKey={config.apiKey} />}
+      {view !== "whatsapp" && <FormaBubble apiKey={config.apiKey} acima={<TarefasBubble />} />}
       <AvisoWhatsapp oculto={view === "whatsapp"} onContagem={setWhatsPendentes}
         onAbrir={jid => { setWhatsAbrir({ jid, vez: Date.now() }); navigate("whatsapp") }}
         onOrcamento={orcamentoDaConversa} />
