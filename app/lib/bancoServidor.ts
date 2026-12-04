@@ -10,6 +10,8 @@ import { montarPedidos, pedidoEntregue, nomeChave, type Pedido } from "./negocio
 import { previstosEmAberto, pedidoDoCusto, type PrevistoPedido } from "./calibragem"
 import { fonteDoExtrato, openiConfigurada, openiJunto, lerContasOpeni, contaValeNaData, transacoesOpeni, daOpeni, type TxOpeni } from "./openi"
 import { MARCA } from "./conciliacao"
+import { asaasConfigurado } from "./asaas"
+import { extratoAsaas, saldoAsaas, daAsaas, sugestaoAsaas, diasAtras, CONTA_ASAAS, NOME_ASAAS } from "./asaasExtrato"
 import { clienteClaude, FALLBACK, MODELO } from "./claude"
 import type { LancamentoFinanceiro, KanbanCard } from "../types"
 import type { Configuracoes } from "../config"
@@ -85,25 +87,79 @@ async function ingerirOpeni(): Promise<Ingestao> {
   return { ok: !erro, novas, erro: erro ?? undefined }
 }
 
+// Extrato e saldo do Asaas (só leitura da API). Mesma regra da Openi: só insere o que ainda não existe ("asaas:<id>").
+// Falha aqui (chave ausente, erro do Asaas) nunca derruba as outras contas: o motivo vai para o status da aba Banco.
+async function guardarStatusAsaas(parte: { saldo?: number | null; motivo?: string | null; erro?: string | null; novas?: number }) {
+  const cfg = await lerConfig()
+  const s: StatusPluggy = cfg.pluggyStatus ?? { em: agora(), contas: [], novas: 0, erro: null }
+  const outrosErros = (s.erro ?? "").split(" | ").filter(e => e && !e.startsWith(`${NOME_ASAAS}:`))
+  const erros = [...outrosErros, ...(parte.erro ? [`${NOME_ASAAS}: ${parte.erro}`] : [])]
+  await salvarCampos({ pluggyStatus: {
+    ...s, erro: erros.join(" | ") || null,
+    contas: [...s.contas.filter(c => c.id !== CONTA_ASAAS), ...(parte.saldo !== undefined ? [{ id: CONTA_ASAAS, nome: NOME_ASAAS, banco: NOME_ASAAS, saldo: parte.saldo }] : [])],
+    bancos: [...(s.bancos ?? []).filter(b => b.banco !== NOME_ASAAS), { banco: NOME_ASAAS, atualizadoEm: parte.motivo || parte.erro ? null : agora(), parado: !!(parte.motivo || parte.erro), motivo: parte.motivo ?? parte.erro ?? null }],
+  } })
+}
+
+export async function ingerirAsaas(): Promise<Ingestao> {
+  try {
+    if (!asaasConfigurado()) { await guardarStatusAsaas({ motivo: "Asaas não configurado (ASAAS_API_KEY na Vercel)." }); return { ok: true, novas: 0 } }
+    const cfg = await lerConfig()
+    const desde = cfg.pluggy?.dataCorte ?? diasAtras(hojeSP(), 90)
+    const ext = await extratoAsaas(desde)
+    if (!ext.ok) { await guardarStatusAsaas({ erro: ext.erro }); return { ok: false, novas: 0, erro: `${NOME_ASAAS}: ${ext.erro}` } }
+    const saldo = await saldoAsaas()
+    const lidas = ext.lista.map(t => ({ t, m: daAsaas(t) })).filter((x): x is { t: typeof x.t; m: NonNullable<typeof x.m> } => !!x.m && x.m.data >= desde)
+    // Só olha a cobrança (para vincular) das que ainda não estão gravadas
+    const existentes = new Set<string>()
+    for (let i = 0; i < lidas.length; i += 200) {
+      const { data } = await supabase.from("banco_transacoes").select("id").in("id", lidas.slice(i, i + 200).map(x => x.m.id))
+      for (const r of (data ?? []) as { id: string }[]) existentes.add(r.id)
+    }
+    const linhas: Record<string, unknown>[] = []
+    let adiadas = 0
+    for (const { t, m } of lidas) {
+      if (existentes.has(m.id)) continue
+      const sg = await sugestaoAsaas(t, m)
+      if (sg === "falhou") { adiadas++; continue }
+      linhas.push({ ...m, bruto: t, ...(sg ? { sugestao: sg } : {}) })
+    }
+    let novas = 0
+    for (let i = 0; i < linhas.length; i += 500) {
+      const { data } = await supabase.from("banco_transacoes").upsert(linhas.slice(i, i + 500), { onConflict: "id", ignoreDuplicates: true }).select("id")
+      novas += (data ?? []).length
+    }
+    const erro = adiadas ? `${adiadas} cobrança(s) não puderam ser lidas no Asaas; entram na próxima sincronização.` : null
+    await guardarStatusAsaas({ saldo, erro, novas })
+    await garantirContas([{ conta_id: CONTA_ASAAS, banco: NOME_ASAAS }]).catch(() => console.error("[asaas] falha ao criar a conta de cadastro"))
+    return { ok: !erro, novas, erro: erro ? `${NOME_ASAAS}: ${erro}` : undefined }
+  } catch (e) {
+    const erro = e instanceof Error ? e.message : "falha inesperada"
+    await guardarStatusAsaas({ erro }).catch(() => null)
+    return { ok: false, novas: 0, erro: `${NOME_ASAAS}: ${erro}` }
+  }
+}
+
 export async function sincronizarOpeni(): Promise<{ ok: boolean; novas: number; sugeridas: number; restantes?: number; erro?: string }> {
   if (!openiConfigurada() || !lerContasOpeni().length) return { ...(await ingerirOpeni()), sugeridas: 0 }   // só devolve o erro de configuração
   const r = await ingerirOpeni()
+  const a = await ingerirAsaas()
   const s = await sugerirPendentes(40_000)
-  return { ...r, sugeridas: s.feitas, restantes: s.restantes }
+  return { ...r, novas: r.novas + a.novas, erro: [r.erro, a.erro].filter(Boolean).join(" | ") || undefined, ok: r.ok && a.ok, sugeridas: s.feitas, restantes: s.restantes }
 }
 
 // Pluggy e Openi juntas: a Pluggy segue no que está configurado; a Openi entra quando OPENI_API_KEY e OPENI_CONTAS existem
 // (mesmo com bankFeedSource em pluggy). bankFeedSource = 'openi' continua desligando a Pluggy.
 export async function sincronizar(): Promise<{ ok: boolean; novas: number; sugeridas: number; restantes?: number; erro?: string }> {
   if (fonteDoExtrato((await lerConfig()).bankFeedSource) === "openi") return sincronizarOpeni()
-  if (!openiJunto()) return sincronizarPluggy()
   const p = await sincronizarPluggy(false)
-  const o = await ingerirOpeni()
+  const o = openiJunto() ? await ingerirOpeni() : { ok: true, novas: 0, erro: undefined as string | undefined }
+  const a = await ingerirAsaas()   // depois da Pluggy: ela regrava o status e o Asaas entra nele
   const s = await sugerirPendentes(40_000)
-  // Pluggy sem configuração não é erro quando a Openi está ligada
-  const erroP = p.semConfig ? undefined : p.erro
-  const erro = [erroP, o.erro].filter(Boolean).join(" | ") || undefined
-  return { ok: !erro, novas: p.novas + o.novas, sugeridas: s.feitas, restantes: s.restantes, erro }
+  // Pluggy sem configuração não é erro quando a Openi ou o Asaas estão ligados
+  const erroP = p.semConfig && (openiJunto() || asaasConfigurado()) ? undefined : p.erro
+  const erro = [erroP, o.erro, a.erro].filter(Boolean).join(" | ") || undefined
+  return { ok: !erro, novas: p.novas + o.novas + a.novas, sugeridas: s.feitas, restantes: s.restantes, erro }
 }
 
 async function sincronizarPluggy(sugerirAgora = true): Promise<{ ok: boolean; novas: number; sugeridas: number; restantes?: number; erro?: string; semConfig?: boolean }> {
@@ -305,7 +361,7 @@ export async function sugerirPendentes(prazoMs = 45_000): Promise<{ feitas: numb
   for (const x of porRegra) {
     const sg = x.sugestao, tx = lista.find(t => t.id === x.id)!
     const daRegra = (sg.acao === "criar" && sg.origem === "regra") || (sg.acao === "ignorar" && regraDaTx(cfg.regrasBanco ?? [], tx)?.acao === "ignorar")
-    const semDuvida = sg.acao === "vincular" || sg.acao === "atualizar" || sg.acao === "ignorar" || (sg.acao === "criar" && sg.origem !== "ia")
+    const semDuvida = sg.acao === "vincular" || sg.acao === "atualizar" || sg.acao === "ignorar" || (sg.acao === "criar" && sg.origem !== "ia" && !tx.id.startsWith("asaas:"))   // taxa do Asaas: só sugestão, nunca lançamento automático
     const jaLancado = sg.acao === "vincular" || sg.acao === "atualizar" || (sg.acao === "ignorar" && sg.motivo.startsWith(FOI_E_VOLTOU))   // sempre: só liga ao que você já lançou / foi e voltou
     if (jaLancado || (cfg.pluggy?.automatico && semDuvida) || (daRegra && regraConfiavel(regraDaTx(cfg.regrasBanco ?? [], tx))))
       await aplicar(x.id, { ...sg, automatico: true } as Decisao).catch(() => null)
