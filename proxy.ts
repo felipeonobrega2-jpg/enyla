@@ -36,6 +36,8 @@ export default auth(async (req) => {
     pathname === "/api/openi/webhook" ||        // Openi (segredo OPENI_WEBHOOK_SECRET na própria rota)
     pathname === "/api/asaas/webhook" ||        // Asaas (token no cabeçalho; status vem da API)        // Lalamove (só lê o nº da corrida; status vem da API)
     pathname === "/api/meta/cron-refresh" ||
+    pathname === "/api/social/webhook" ||        // Instagram (verificação por verify token e POST com assinatura X-Hub-Signature-256, na própria rota)
+    pathname === "/api/social/cron-refresh" ||   // agendador da Vercel (exige CRON_SECRET na própria rota)
     pathname === "/api/externo" ||               // diretores na nuvem (exige a chave do diretor na própria rota)
     pathname === "/api/prospector/enviar" ||     // agendador da Vercel (mesma regra; chave prospector_envio_ativo desligada por padrão)
     pathname === "/api/banco/cron" ||            // agendador da Vercel, a cada 1h (exige CRON_SECRET na própria rota)

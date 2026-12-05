@@ -5,6 +5,10 @@
       "schedule": "0 11 * * *"
     },
     {
+      "path": "/api/social/cron-refresh",
+      "schedule": "0 11 * * *"
+    },
+    {
       "path": "/api/whatsapp/verificar",
       "schedule": "0 12 * * *"
     },

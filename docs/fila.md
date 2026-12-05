@@ -80,6 +80,7 @@ Fila única, compartilhada entre o Diego (CTO, código construído pelo Claude C
 | 54 | `/parceiros`: aceite obrigatório dos Termos de Parceria (versão 0.3, RASCUNHO, tabela `termos_parceria`), página `/parceiros/termos`, aceite por token para quem já cadastrou. Só exibe e grava; sem cobrança, desconto ou multa | Felipe | depois das #242 e #245 | — | Claude Code | não (texto final entra como nova versão no registro) | (PR da issue #256) |
 | 55 | Prospector: "Abriram" deixa de ficar zerado sem o webhook da Resend: pixel próprio de abertura no e-mail (`/api/prospector/o/[token]`) e aviso no painel quando falta `RESEND_WEBHOOK_SECRET`. Sem mexer na Resend nem na Vercel | Felipe | — | — | Claude Code | não | (PR da issue #212, comentário de 26/11/2026) |
 | 56 | A receber: mesmo total na porta (`?o=financeiro&parte=receber`) e na tela inicial, com os três números (pedidos sem comissão, comissão pendente, total) numa função só. Só leitura | Felipe | — | — | Claude Code | não | (PR da issue #220) |
+| 57 | Social seller, parte 1/3: Instagram oficial (OAuth, webhook assinado, cron de refresh do token, tabelas `social_threads` e `social_mensagens`, aba Escritório → Social). Não envia nenhuma mensagem | Felipe (issue #300, 28/11/2026) | — | — | Claude Code | não (só recebe; migração aditiva `20261202_social_threads.sql` roda no SQL Editor) | (PR da issue #300) |
 
 Os prazos dos itens 3, 4 e 5 vêm da decisão de 23/11/2026: as cinco ferramentas da diretoria até 11/12/2026. Os itens 1 e 2 vencem antes, em 30/11/2026.
 

@@ -28,7 +28,7 @@ export async function GET() {
       contador:        (contadores.data ?? []).find((c: { chave: string; valor: number }) => c.chave === "orc")?.valor ?? 0,
       contadorProp:    (contadores.data ?? []).find((c: { chave: string; valor: number }) => c.chave === "prop")?.valor ?? 0,
       // Chaves do Groq e do Gemini não saem do servidor: a tela recebe só se estão configuradas
-      config:          (({ groqKey, geminiKey, ...c }) => ({ ...c, groqConfigurado: !!groqKey, geminiConfigurado: !!geminiKey }))((config.data?.data ?? defaultConfig) as Record<string, unknown>),
+      config:          (({ groqKey, geminiKey, instagramToken, ...c }) => ({ ...c, groqConfigurado: !!groqKey, geminiConfigurado: !!geminiKey, instagramConectado: !!instagramToken }))((config.data?.data ?? defaultConfig) as Record<string, unknown>),
       parceiros:       parceiros.data ?? [],
       negocios:        negocios.data ?? [],
       lancamentos,
