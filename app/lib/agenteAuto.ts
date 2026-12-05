@@ -33,6 +33,7 @@ import { corrigirCumprimento, type DadosPedido } from "./atendente"
 import { mudarConfig } from "./configAtomica"
 import { prospectoDoJid } from "./prospectorTrava"
 import { prospectoExcluido } from "./ordemProspecto"
+import { contatoBloqueadoAgora, travasAntesDoEnvio } from "./travasAtendimento"
 import { notificar, LINK_SISTEMA } from "./notificar"
 import { limparEmojis, leadEstaRindo } from "./estilo"
 import { escolherMidia, MidiaAgente } from "./midiaAgente"
@@ -325,6 +326,9 @@ export async function reservarVezDeEnviar(opcoes: { essencial?: boolean; proativ
 export async function enviar(c: Conversa, texto: string, lida?: string, opcoes: { essencial?: boolean; proativo?: boolean } = {}): Promise<{ ids: string[]; erro?: string }> {
   const number = c.telefone || c.jid
   const ids: string[] = []
+  // Bloqueio duro (Jacauna, Alan/Alanno Nóbrega, Terceiriza): nada sai, por nenhum caminho
+  const bloqueado = await contatoBloqueadoAgora({ nome: c.nome, telefone: c.telefone, jid: c.jid })
+  if (bloqueado) return { ids, erro: bloqueado }
   const vez = await reservarVezDeEnviar(opcoes)
   if ("erro" in vez) return { ids, erro: vez.erro }
   if (vez.esperaMs > 0) await new Promise(res => setTimeout(res, vez.esperaMs))
@@ -848,9 +852,13 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
     const t = travaOffset(r.resposta, { fichaCompleta: !faltaParaFichaOffset(r.dados) })
     if (t.reescrita) { r.resposta = t.resposta; r.alerta = "decisao_sua"; r.pode_enviar_sozinho = false; r.motivo_alerta = `Offset: resposta corrigida (${t.motivos.join(", ")}); o Felipe revisa` }
   }
+  // Travas compartilhadas (travasAtendimento): depois da IA, antes de qualquer envio. Segura e cria pendência; não muda o texto
+  const travaCompartilhada = r.resposta
+    ? await travasAntesDoEnvio({ texto: r.resposta, canal: "whatsapp", jid, nome: conversa.nome, destino: { telefone: c.telefone }, offset, precosPermitidos: ctx.precosDoFiltro, cliente: conversa.nome ?? undefined }).catch(() => null)
+    : null
   const levantando = !conversa.clienteCadastrado && (!!coletandoMql || ehQualificado(r.lead.perfil)) && !!faltaFicha(r.dados)
     && perguntasLevantando(cfg, jid) < MAX_PERGUNTAS_MQL
-  const trava = travaDoEnvio({
+  const travaDaIA = travaDoEnvio({
     ligado: true, resposta: r.resposta, alerta: r.alerta, podeSozinho: r.pode_enviar_sozinho, lead: r.lead,
     conversaNova, clienteCadastrado: conversa.clienteCadastrado, manualRecente, emMql: false, ...ctx,
     // Lead bom ainda sem quantidade e medida: o agente segue levantando até a proposta poder ser montada
@@ -858,6 +866,7 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
     // Digital / quantidade pequena é todo da IA (pedido do Felipe, 19/11): só o firme segura
     naoDeixarEsperando: !!opts.atrasada || r.lead.perfil === "pequeno" || (c.etiquetas ?? []).includes(ETIQUETAS_AGENTE.digital),
   })
+  const trava = travaCompartilhada ? `precisa de você: ${travaCompartilhada.motivo}` : travaDaIA
   // Lead pequeno só vai para Descartado depois de orientado (senão sumiria da sua lista sem resposta)
   const organiza = !conversa.clienteCadastrado && r.lead.perfil !== "nao_lead"
   const viraMql = organiza && ehQualificado(r.lead.perfil) && c.status_lead !== "mql"
