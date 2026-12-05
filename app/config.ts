@@ -102,6 +102,7 @@ export type Configuracoes = {
   pluggy?: import("./lib/bancoServidor").ConfigPluggy        // bancos conectados (Item ID), data de corte, modo automático
   bankFeedSource?: "pluggy" | "openi"                        // de onde vem o extrato bancário (padrão: pluggy)
   contasDoBanco?: import("./lib/banco").ContasDoBanco        // conta do banco → conta do cadastro (gravado pelo servidor)
+  termosEmpresaContaMista?: string[]                         // conta mista da Openi: termos (fornecedor/ferramenta) que marcam o movimento como da empresa
   pluggyStatus?: import("./lib/bancoServidor").StatusPluggy  // última sincronização (gravado pelo servidor)
   regrasBanco?: import("./lib/banco").RegraBanco[]           // aprendidas com as suas correções (gravado pelo servidor)
   guiaAtendimento?: string                                 // como você conversa: a IA lê antes de sugerir mensagens
