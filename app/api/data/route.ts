@@ -15,7 +15,8 @@ export async function GET() {
       supabase.from("Contador").select("*"),
       supabase.from("Parceiro").select("*").order("nome"),
       supabase.from("NegocioParceiro").select("*").order("criadoEm", { ascending: false }),
-      lerTodosLancamentos(),
+      // Estornado/desativado pelo CFO fica no livro, mas não conta como pago, a receber nem gasto
+      lerTodosLancamentos({ filtros: q => q.is("estornadoEm", null) }),
       supabase.from("Lote").select("*").order("criadoEm", { ascending: false }),
     ])
 
