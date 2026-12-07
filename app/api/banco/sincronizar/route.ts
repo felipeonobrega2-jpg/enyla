@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server"
-import { sincronizar } from "@/app/lib/bancoServidor"
+import { sincronizarManual } from "@/app/lib/bancoManual"
 
 export const maxDuration = 60
 
-// Puxa o extrato da Pluggy agora e prepara as sugestões. (Rota protegida pelo login; também roda todo dia.)
+// "Atualizar extrato": pede o resync à Openi, puxa Openi, Asaas e Pluggy agora e prepara as sugestões. Rota protegida pelo login.
+// Divide com a ação sincronizar_banco da porta externa o limite de 1 a cada 5 minutos e 20 por dia (429 se estourar).
+// O cron horário e o webhook da Openi não passam por aqui (não pedem resync e não entram na conta).
 export async function POST() {
-  return NextResponse.json(await sincronizar())
+  const r = await sincronizarManual()
+  return NextResponse.json(r.corpo, { status: r.status })
 }

@@ -13,6 +13,26 @@ import { ModalLancamento } from "../FinanceiroView"
 import { Botao, Selo, Segmentado, Vazio } from "../ds"
 
 type Estado = "pendente" | "vinculada" | "criada" | "ignorada"
+type RespostaSync = {
+  ok?: boolean; novas?: number; sugeridas?: number; restantes?: number; erro?: string; aviso?: string
+  porConta?: { conta: string; novas: number; ultimaTransacao: string | null; atualizadoEm?: string | null }[]
+  pedidoResync?: { pedido: boolean; concluido: boolean; lastSyncedAt: string | null }
+}
+const quandoBR = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+// Mensagem da atualização: novas por conta, última transação de cada banco, quando o banco atualizou e o aviso do resync
+function textoDaSincronizacao(r: RespostaSync): string {
+  const partes: string[] = []
+  const contas = r.porConta ?? []
+  partes.push(`${r.novas ?? 0} linha(s) nova(s)${contas.length ? ": " + contas.map(c => `${c.conta} ${c.novas}`).join(", ") : ""}`)
+  const ultimas = contas.filter(c => c.ultimaTransacao).map(c => `${c.conta}: ${c.ultimaTransacao!.length > 10 ? quandoBR(c.ultimaTransacao!) : c.ultimaTransacao!.split("-").reverse().join("/")}`)
+  if (ultimas.length) partes.push(`última transação — ${ultimas.join("; ")}`)
+  if (r.pedidoResync?.lastSyncedAt) partes.push(`banco atualizou em ${quandoBR(r.pedidoResync.lastSyncedAt)}`)
+  if (r.sugeridas) partes.push(`${r.sugeridas} com sugestão${r.restantes ? ` · preparando as outras ${r.restantes}…` : ""}`)
+  if (r.aviso) partes.push(r.aviso)
+  if (r.erro) partes.push(r.erro)
+  return partes.join(" · ")
+}
+
 type Resposta = { configurada: boolean; tabela: boolean; erro: string | null; status: { em: string; contas: { id: string; nome: string; saldo: number | null }[]; novas: number; erro?: string | null; bancos?: { banco: string; atualizadoEm: string | null; parado: boolean; motivo: string | null }[] } | null; pendentes: number; transacoes: TxBanco[] }
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
@@ -80,9 +100,9 @@ export function BancoTab({ config, lancamentos, kanban, onUpdateConfig, onAdd, o
 
   async function sincronizar() {
     setSincronizando(true); setMsg(null)
-    const r = await fetch("/api/banco/sincronizar", { method: "POST" }).then(x => x.json()).catch(() => null)
+    const r = await fetch("/api/banco/sincronizar", { method: "POST" }).then(x => x.json()).catch(() => null) as RespostaSync | null
     setSincronizando(false)
-    setMsg(r ? (r.erro ? r.erro : `${r.novas} transações novas · ${r.sugeridas} com sugestão${r.restantes ? ` · preparando as outras ${r.restantes}…` : ""}`) : "Sem conexão.")
+    setMsg(r ? textoDaSincronizacao(r) : "Sem conexão.")
     carregar()
     if (r?.restantes) prepararTudo()
   }
@@ -220,7 +240,7 @@ export function BancoTab({ config, lancamentos, kanban, onUpdateConfig, onAdd, o
           <div className="flex-1 min-w-0">
             <p className="text-[13.5px] font-semibold text-[#191625]">Banco (Pluggy · Open Finance)</p>
             {!dados ? <p className="text-[12px] text-[#898892]">Carregando…</p>
-              : !dados.configurada ? <p className="text-[12px] text-[#b26b00]">Faltam as chaves PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET na Vercel (depois, um novo deploy).</p>
+              : !dados.configurada ? <p className="text-[12px] text-[#b26b00]">Nenhuma fonte do extrato configurada: faltam as chaves da Pluggy, da Openi ou do Asaas na Vercel (depois, um novo deploy).</p>
               : !dados.tabela ? <p className="text-[12px] text-[#b26b00]">Falta rodar o SQL da tabela do extrato no Supabase (supabase/migrations/20261104_banco.sql).</p>
               : !(pluggy.itens ?? []).length ? <p className="text-[12px] text-[#b26b00]">Cole o Item ID de cada banco conectado (em Configurar).</p>
               : <p className="text-[12px] text-[#5e5c68]">
@@ -239,12 +259,12 @@ export function BancoTab({ config, lancamentos, kanban, onUpdateConfig, onAdd, o
                 {b.motivo ? ` Motivo da Pluggy: ${b.motivo}` : ""}
               </p>
             ))}
-            {(dados?.status?.erro || msg) && <p className={`text-[11.5px] mt-1.5 ${dados?.status?.erro || msg?.includes("Pluggy") ? "text-[#d33a3c]" : "text-[#009351]"}`}>{msg ?? dados?.status?.erro}</p>}
+            {(dados?.status?.erro || msg) && <p className={`text-[11.5px] mt-1.5 ${dados?.status?.erro || (msg && /Pluggy|Openi|Asaas|Só uma atualização|Limite de|Não consegui|Sem conexão/.test(msg)) ? "text-[#d33a3c]" : "text-[#009351]"}`}>{msg ?? dados?.status?.erro}</p>}
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <Botao variante="fantasma" icone={<Settings2 className="w-4 h-4" />} onClick={() => setVerConfig(v => !v)}>Configurar</Botao>
             <Botao variante="primario" disabled={sincronizando || !dados?.configurada} icone={sincronizando ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} onClick={sincronizar}>
-              {sincronizando ? "Sincronizando…" : "Sincronizar agora"}
+              {sincronizando ? "Atualizando…" : "Atualizar extrato"}
             </Botao>
           </div>
         </div>
