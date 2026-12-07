@@ -43,10 +43,10 @@ export function segredoValido(recebido: string | null) {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-export async function openi<T>(caminho: string): Promise<{ ok: boolean; dados: T | null; erro?: string }> {
+export async function openi<T>(caminho: string, metodo: "GET" | "POST" = "GET"): Promise<{ ok: boolean; dados: T | null; erro?: string }> {
   const chave = process.env.OPENI_API_KEY
   if (!chave) return { ok: false, dados: null, erro: "Openi não configurada (OPENI_API_KEY na Vercel)." }
-  const r = await fetch(BASE + caminho, { headers: { Authorization: `Bearer ${chave}`, "X-API-KEY": chave, Accept: "application/json" } }).catch(() => null)
+  const r = await fetch(BASE + caminho, { method: metodo, headers: { Authorization: `Bearer ${chave}`, "X-API-KEY": chave, Accept: "application/json" } }).catch(() => null)
   if (!r) return { ok: false, dados: null, erro: "Sem conexão com a Openi." }
   const j = await r.json().catch(() => null) as (T & { message?: string }) | null
   if (!r.ok) return { ok: false, dados: null, erro: j?.message ?? `Openi respondeu ${r.status}.` }
@@ -74,12 +74,58 @@ function diaDaOpeni(t: TxOpeni): string {
   return iso && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }) : ""
 }
 
-// Todas as páginas de movimentos de uma conta (data.pagination.totalPages)
-export async function transacoesOpeni(item: string, conta: string, maxPaginas = 50): Promise<{ ok: boolean; lista: TxOpeni[]; erro?: string }> {
+// Pede à Openi para buscar de novo no banco (POST /items/:id/resync). Assíncrono: a resposta volta na hora e não há garantia
+// de quando os dados chegam. Só a sincronização MANUAL chama; o cron e o webhook não.
+export const resyncOpeni = (id: string) => openi<unknown>(`/items/${seg(id)}/resync`, "POST")
+
+export type SituacaoItemOpeni = { status: string; lastSyncedAt: string | null }
+export async function situacaoItemOpeni(id: string): Promise<{ ok: boolean; situacao?: SituacaoItemOpeni; erro?: string }> {
+  const r = await itemOpeni(id)
+  if (!r.ok) return { ok: false, erro: r.erro }
+  const d = (r.dados?.data ?? r.dados ?? {}) as Record<string, unknown>
+  return { ok: true, situacao: { status: String(d.status ?? "").toLowerCase(), lastSyncedAt: typeof d.lastSyncedAt === "string" ? d.lastSyncedAt : null } }
+}
+
+const dormir = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+// Resync de um item e espera curta até ele voltar a "synced" com lastSyncedAt novo. Nunca lança.
+// pedido=false: a Openi recusou (ou sem conexão); concluido=false: pediu, mas não deu tempo de a instituição devolver dado novo.
+export async function resyncEEsperar(item: string, esperaMs = 25_000, passoMs = 3_000): Promise<{ pedido: boolean; concluido: boolean; lastSyncedAt: string | null; erro?: string }> {
+  const antes = await situacaoItemOpeni(item)
+  const r = await resyncOpeni(item).catch(() => ({ ok: false, erro: "Sem conexão com a Openi." } as { ok: boolean; erro?: string }))
+  if (!r.ok) return { pedido: false, concluido: false, lastSyncedAt: antes.situacao?.lastSyncedAt ?? null, erro: r.erro }
+  const limite = Date.now() + esperaMs
+  let viuSincronizando = false
+  let ultimo = antes.situacao?.lastSyncedAt ?? null
+  while (Date.now() < limite) {
+    await dormir(Math.min(passoMs, Math.max(0, limite - Date.now())))
+    const s = await situacaoItemOpeni(item)
+    if (!s.ok || !s.situacao) continue
+    ultimo = s.situacao.lastSyncedAt ?? ultimo
+    if (s.situacao.status !== "synced") { viuSincronizando = true; continue }
+    if (viuSincronizando || (s.situacao.lastSyncedAt && s.situacao.lastSyncedAt !== (antes.situacao?.lastSyncedAt ?? null))) return { pedido: true, concluido: true, lastSyncedAt: ultimo }
+  }
+  return { pedido: true, concluido: false, lastSyncedAt: ultimo }
+}
+
+// Instante (ISO) do movimento, para dizer até quando o extrato vai. "" se não tem data legível.
+export function instanteDaOpeni(t: TxOpeni): string {
+  const iso = String(t.transactionAt ?? t.date ?? t.postedAt ?? t.transactionDate ?? "").trim()
+  const d = new Date(iso)
+  return iso && !Number.isNaN(d.getTime()) ? (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : d.toISOString()) : ""
+}
+
+// Todas as páginas de movimentos de uma conta (data.pagination.totalPages). `desde` (AAAA-MM-DD) vira o filtro `from`:
+// não pagina o histórico inteiro. Se a Openi recusar o filtro, tenta de novo sem ele.
+export async function transacoesOpeni(item: string, conta: string, maxPaginas = 50, desde?: string): Promise<{ ok: boolean; lista: TxOpeni[]; erro?: string }> {
   const lista: TxOpeni[] = []
   let total = 1
+  let filtro = desde && /^\d{4}-\d{2}-\d{2}$/.test(desde) ? `&from=${desde}` : ""
+  type Pagina = { data?: { transactions?: TxOpeni[]; items?: TxOpeni[]; results?: TxOpeni[]; pagination?: { totalPages?: number } } }
+  const base = `/items/${seg(item)}/accounts/${seg(conta)}/transactions`
   for (let p = 1; p <= Math.min(total, maxPaginas); p++) {
-    const r = await openi<{ data?: { transactions?: TxOpeni[]; items?: TxOpeni[]; results?: TxOpeni[]; pagination?: { totalPages?: number } } }>(`/items/${seg(item)}/accounts/${seg(conta)}/transactions?page=${p}`)
+    let r = await openi<Pagina>(`${base}?page=${p}${filtro}`)
+    if (!r.ok && filtro && p === 1) { filtro = ""; r = await openi<Pagina>(`${base}?page=${p}`) }
     if (!r.ok) return { ok: false, lista, erro: r.erro }
     const d = r.dados?.data
     lista.push(...(d?.transactions ?? d?.items ?? d?.results ?? (Array.isArray(d) ? (d as TxOpeni[]) : [])))
