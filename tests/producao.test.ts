@@ -24,13 +24,19 @@ describe("voltar o pedido no quadro", () => {
   })
 })
 
-describe("automação de envios", () => {
-  it("impressão abre envio ao impressor; acabamento recebe a impressão e envia ao acabamento", () => {
-    const p = normalizarProducao(config().producao)
-    const imp = movimentosPorEtapa(p, k, "P", 5, "jero", "2026-10-01")!
-    expect(imp.find(m => m.etapa === "impressao" && !m.recebidoEm)?.fornecedorId).toBe("jero")
-    const acab = movimentosPorEtapa({ ...p, movimentos: imp }, k, "P", 6, "jero", "2026-10-03", ["verniz", "corteVinco"])!
-    expect(acab.find(m => m.etapa === "impressao")?.recebidoEm).toBe("2026-10-03")
-    expect(acab.some(m => m.fornecedorId === "acab" && !m.recebidoEm)).toBe(true)
+describe("automação de envios (#350)", () => {
+  const p = normalizarProducao(config().producao)
+  it("mover para impressão/acabamento não cria envio com a data de hoje", () => {
+    for (const col of [2, 5, 6, 7]) expect(movimentosPorEtapa(p, k, col, "2026-10-01")).toBeNull()
+  })
+  it("envio registrado com data real vale e é fechado ao avançar", () => {
+    const enviado = { ...p, movimentos: [mov("m1", "impressao")] }
+    const r = movimentosPorEtapa(enviado, k, 6, "2026-10-03")!
+    expect(r[0].enviadoEm).toBe("2026-10-01")
+    expect(r[0].recebidoEm).toBe("2026-10-03")
+  })
+  it("não fecha movimento sem envio real", () => {
+    const semEnvio = { ...p, movimentos: [{ ...mov("m1", "impressao"), enviadoEm: "" }] }
+    expect(movimentosPorEtapa(semEnvio, k, 6, "2026-10-03")).toBeNull()
   })
 })
