@@ -5,10 +5,9 @@ import { useSearchParams } from "next/navigation"
 import Image from "next/image"
 import QRCode from "qrcode"
 import { gerarPixPayload } from "@/app/lib/pix"
+import { RECEBIMENTO_ANTERIOR } from "@/app/lib/recebimento"
 
-const CHAVE_PIX      = "financeiro@enyla.com.br"
-const NOME_RECEBEDOR = "Enyla"
-const CIDADE         = "Natal"
+type Dest = { chave: string; nome: string; cidade: string }
 
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
 
@@ -55,6 +54,8 @@ export default function PixClient({ numero }: { numero: string }) {
   const [notFound,  setNotFound]  = useState(false)
   const [copied,    setCopied]    = useState(false)
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null)
+  // Dados de recebimento da config (fonte única); só mostra o Pix depois de lidos. Se a leitura falhar, vale o valor anterior
+  const [dest, setDest] = useState<Dest | null>(null)
 
   const data: PixData | null = fromUrl ?? apiData
 
@@ -69,11 +70,18 @@ export default function PixClient({ numero }: { numero: string }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [numero])
 
+  useEffect(() => {
+    fetch("/api/pix-recebimento", { cache: "no-store" })
+      .then(r => r.ok ? r.json() : Promise.reject(r.status))
+      .then((d: Dest) => setDest(d?.chave ? d : RECEBIMENTO_ANTERIOR))
+      .catch(() => setDest(RECEBIMENTO_ANTERIOR))
+  }, [])
+
   const msLeft  = useCountdown(data?.expISO ?? null)
   const expired = data?.expISO != null && msLeft === 0
 
-  const payload = data ? gerarPixPayload({
-    chave: CHAVE_PIX, nome: NOME_RECEBEDOR, cidade: CIDADE,
+  const payload = data && dest ? gerarPixPayload({
+    chave: dest.chave, nome: dest.nome, cidade: dest.cidade,
     valor: data.valor,
     txid: numero.replace(/[^a-zA-Z0-9]/g, "").slice(0, 25),
     descricao: `Lote ${numero}`,
@@ -95,7 +103,7 @@ export default function PixClient({ numero }: { numero: string }) {
   }
 
   // ── Loading ───────────────────────────────────────────────────────────────
-  if (loading) {
+  if (loading || (!dest && !notFound)) {
     return (
       <div className="min-h-[100dvh] bg-white flex items-center justify-center">
         <div className="w-6 h-6 border-2 rounded-full animate-spin"
