@@ -28,15 +28,16 @@ function graphFalsa(url: string) {
   const p = u.pathname
   if (p.endsWith("/insights")) {
     const lvl = u.searchParams.get("level")!, preset = u.searchParams.get("date_preset")
+    if (preset === "maximum") return { data: [{ campaign_id: "1", spend: "321.9", impressions: "9000", clicks: "120", actions: acoes, date_start: "2026-10-01", date_stop: "2026-12-08" }] }
     const id = lvl === "campaign" ? { campaign_id: "1" } : lvl === "adset" ? { adset_id: "2" } : { ad_id: "3" }
     return { data: [{ ...id, spend: preset === "today" ? "0" : "10.5", ctr: "4.1", frequency: "1.4", impressions: "100", clicks: "4", reach: "70", actions: acoes }] }
   }
-  if (p.endsWith("/campaigns")) return { data: [{ id: "1", name: "Camp", status: "ACTIVE", effective_status: "ACTIVE", daily_budget: "8000" }] }
+  if (p.endsWith("/campaigns")) return { data: [{ id: "1", name: "Camp", status: "ACTIVE", effective_status: "ACTIVE", daily_budget: "8000", start_time: "2026-09-30T10:00:00-0300" }, { id: "5", name: "Shelby 2024", status: "PAUSED" }] }
   if (p.endsWith("/adsets")) return { data: [{ id: "2", name: "Conj", status: "ACTIVE", campaign_id: "1", daily_budget: "5000" }, { id: "4", name: "Conj CBO", status: "ACTIVE", campaign_id: "1" }] }
   if (p.endsWith("/ads")) return { data: [{ id: "3", name: "Anun", status: "ACTIVE", adset_id: "2", campaign_id: "1" }] }
   return { account_status: 1, is_prepay_account: true, currency: "BRL", amount_spent: "160600", spend_cap: "0", funding_source_details: { display_string: "Saldo disponível (R$4,82 BRL)" } }
 }
-const req = (o = "meta_ads") => ({ headers: new Headers({ authorization: "Bearer x" }), nextUrl: new URL(`http://x/api/externo?o=${o}`) }) as never
+const req = (o = "meta_ads", extra = "") => ({ headers: new Headers({ authorization: "Bearer x" }), nextUrl: new URL(`http://x/api/externo?o=${o}${extra}`) }) as never
 
 let fetchMock: ReturnType<typeof vi.fn>
 beforeEach(() => {
@@ -113,5 +114,36 @@ describe("GET /api/externo?o=meta_ads", () => {
     diretorChave = { ok: true, diretor: "cto" }
     const k = await (await GET({ headers: new Headers(), nextUrl: new URL("http://x/api/externo") } as never)).json()
     expect(Object.keys(k.leitura)).not.toContain("?o=meta_ads")
+  })
+})
+
+describe("GET /api/externo?o=meta_ads_historico", () => {
+  it("CMO recebe o histórico por campanha, só GET, level=campaign e maximum", async () => {
+    const r = await GET(req("meta_ads_historico"))
+    expect(r.status).toBe(200)
+    const j = await r.json()
+    expect(j.campanhas).toHaveLength(2)
+    expect(j.campanhas[0]).toEqual({ id: "1", nome: "Camp", status: "ACTIVE", statusEfetivo: "ACTIVE", inicio: "2026-09-30", primeiroDiaComGasto: "2026-10-01", ultimoDiaComGasto: "2026-12-08", gastoTotal: 321.9, conversas: 5, impressoes: 9000, cliques: 120 })
+    expect(j.campanhas[1]).toMatchObject({ id: "5", gastoTotal: 0, conversas: 0, inicio: null })
+    expect(j.total).toMatchObject({ gastoTotal: 321.9, conversas: 5 })
+    expect(JSON.stringify(j)).not.toContain(TOKEN)
+    const ins = fetchMock.mock.calls.map(c => new URL(c[0] as string)).find(u => u.pathname.endsWith("/insights"))!
+    expect(ins.searchParams.get("date_preset")).toBe("maximum")
+    expect(ins.searchParams.get("level")).toBe("campaign")
+    expect(fetchMock.mock.calls.every(c => !(c[1] as RequestInit | undefined)?.method || (c[1] as RequestInit).method === "GET")).toBe(true)
+  })
+  it("filtro por nome ignora caixa", async () => {
+    const j = await (await GET(req("meta_ads_historico", "&campanha=shelby"))).json()
+    expect(j.campanhas.map((c: { id: string }) => c.id)).toEqual(["5"])
+    expect(j.filtro).toBe("shelby")
+  })
+  it("outro diretor recebe 403 sem chamar a Graph", async () => {
+    diretorChave = { ok: true, diretor: "cco" }
+    expect((await GET(req("meta_ads_historico"))).status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it("a ajuda lista o histórico só para a CMO", async () => {
+    const j = await (await GET({ headers: new Headers(), nextUrl: new URL("http://x/api/externo") } as never)).json()
+    expect(Object.keys(j.leitura)).toContain("?o=meta_ads_historico&campanha=")
   })
 })

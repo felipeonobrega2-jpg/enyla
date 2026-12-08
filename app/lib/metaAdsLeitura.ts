@@ -134,3 +134,42 @@ export async function leituraMetaAds() {
   cache.set(conta, { ate: Date.now() + TTL_MS, dados })
   return dados
 }
+
+// Histórico por campanha (só GET): Insights com date_preset=maximum, level=campaign.
+// Só campanhas que existem hoje na conta; filtro opcional por trecho do nome (sem caixa e sem acento).
+const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim()
+export function montarHistorico(campanhas: Item[], insights: Linha[], filtroNome?: string) {
+  const idx = new Map(insights.map(l => [String(l.campaign_id), l]))
+  const f = filtroNome ? semAcento(filtroNome) : ""
+  return campanhas
+    .filter(c => !f || semAcento(String(c.name ?? "")).includes(f))
+    .map(c => {
+      const l = idx.get(String(c.id))
+      const m = metricasDe(l)
+      return {
+        id: String(c.id), nome: c.name ?? null, status: c.status ?? null, statusEfetivo: c.effective_status ?? null,
+        inicio: (c.start_time as string | undefined)?.slice(0, 10) ?? (c.created_time as string | undefined)?.slice(0, 10) ?? null,
+        primeiroDiaComGasto: (l?.date_start as string | undefined) ?? null,
+        ultimoDiaComGasto: (l?.date_stop as string | undefined) ?? null,
+        gastoTotal: m.gasto, conversas: m.conversas, impressoes: m.impressoes, cliques: m.cliques,
+      }
+    })
+}
+
+export async function lerHistoricoMetaAds(token: string, conta: string, filtroNome?: string) {
+  const [camps, ins] = await Promise.all([
+    graph(`${conta}/campaigns`, { fields: "id,name,status,effective_status,start_time,created_time", limit: "500" }, token),
+    graph(`${conta}/insights`, { level: "campaign", fields: "campaign_id,spend,impressions,clicks,actions,date_start,date_stop", date_preset: "maximum", limit: "500" }, token),
+  ])
+  const campanhas = montarHistorico((camps.data ?? []) as Item[], (ins.data ?? []) as Linha[], filtroNome)
+  return {
+    em: new Date().toISOString(), conta, filtro: filtroNome?.trim() || null, periodo: "maximum",
+    campanhas,
+    total: { gastoTotal: campanhas.reduce((a, c) => a + c.gastoTotal, 0), conversas: campanhas.reduce((a, c) => a + c.conversas, 0), impressoes: campanhas.reduce((a, c) => a + c.impressoes, 0), cliques: campanhas.reduce((a, c) => a + c.cliques, 0) },
+  }
+}
+
+export async function leituraHistoricoMetaAds(filtroNome?: string) {
+  const { token, conta } = await resolverTokenConta()
+  return lerHistoricoMetaAds(token, conta, filtroNome)
+}
