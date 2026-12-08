@@ -820,51 +820,27 @@ export function desfazerMovimentosAteColuna(p: ConfigProducao, pedidoKey: string
   return mudou ? movs : null
 }
 
-// ── Automação: envio e retorno de fornecedor a partir da etapa do pedido ──────
-//   Arte/Dieline (2)        → abre envio ao fornecedor de arte padrão (se houver)
+// ── Automação: só o RETORNO de fornecedor, a partir da etapa do pedido ────────
+// O envio NÃO é mais criado ao mover o card: mudar de coluna não prova que o lote saiu
+// (#350). O envio vale só quando registrado com data real (tela ou registrar_movimento enviar).
 //   Aprovação/Fila (3,4)    → recebe a arte
-//   Impressão (5)          → abre envio ao impressor
-//   Verniz/Acabamento (6,7) → recebe a impressão e abre envio ao acabamento
+//   Impressão (5)          → recebe a arte
+//   Verniz/Acabamento (6,7) → recebe a impressão
 //   Expedição/Entregue (8,9) → recebe tudo que estiver aberto
+// Só fecha movimento com envio real (enviadoEm preenchido). Movimentos "auto-…" antigos seguem valendo.
 export function movimentosPorEtapa(
-  p: ConfigProducao, pedidoKey: string, pedidoLabel: string, coluna: number, impressorId: string | null, hojeIso: string,
-  servicosAcabamento: Servico[] = ["corteVinco", "colagem"],
+  p: ConfigProducao, pedidoKey: string, coluna: number, hojeIso: string,
 ): MovimentoFornecedor[] | null {
-  const forn = (id?: string | null) => p.fornecedores.find(f => f.id === id && f.ativo)
-  const prazo = (fornecedorId: string) => {
-    const f = forn(fornecedorId)
-    if (!f?.prazoDias) return undefined
-    return somarDiasUteis(hojeIso, f.prazoDias)
-  }
   let movs = p.movimentos
-  const aberto = (etapa: EtapaPedido) => movs.find(m => m.pedidoKey === pedidoKey && m.etapa === etapa && !m.recebidoEm)
   const receber = (etapa?: EtapaPedido) => {
-    movs = movs.map(m => m.pedidoKey === pedidoKey && !m.recebidoEm && (!etapa || m.etapa === etapa) ? { ...m, recebidoEm: hojeIso } : m)
+    movs = movs.map(m => m.pedidoKey === pedidoKey && m.enviadoEm && !m.recebidoEm && (!etapa || m.etapa === etapa) ? { ...m, recebidoEm: hojeIso } : m)
   }
-  const enviar = (etapa: EtapaPedido, fornecedorId: string | undefined, servicos: Servico[]) => {
-    if (!fornecedorId || !forn(fornecedorId) || aberto(etapa) || movs.some(m => m.pedidoKey === pedidoKey && m.etapa === etapa)) return
-    movs = [...movs, {
-      id: `auto-${pedidoKey}-${etapa}-${hojeIso}`, pedidoKey, pedidoLabel, fornecedorId, etapa, servicos,
-      enviadoEm: hojeIso, prazoPrevisto: prazo(fornecedorId),
-    }]
-  }
-  if (coluna === 2) {
-    enviar("arte", p.padroes.arte, ["arte"])
-  } else if (coluna === 3 || coluna === 4) {
+  if (coluna >= 3 && coluna <= 5) {
     receber("arte")
-  } else if (coluna === 5) {
-    receber("arte")
-    const imp = impressorId && forn(impressorId)?.servicos.impressao ? impressorId
-      : p.fornecedores.find(f => f.ativo && f.maquina && f.servicos.impressao)?.id
-    enviar("impressao", imp, ["impressao"])
   } else if (coluna === 6 || coluna === 7) {
     receber("impressao")
-    // Só os serviços que o fornecedor de acabamento presta
-    const fAcab = forn(p.padroes.acabamento ?? p.padroes.corteVinco)
-    const servicos = servicosAcabamento.filter(sv => !fAcab || fAcab.servicos[sv])
-    enviar("acabamento", fAcab?.id, servicos.length ? servicos : servicosAcabamento)
   } else if (coluna === 8 || coluna === 9) {
     receber()
   }
-  return movs === p.movimentos ? null : movs
+  return movs.some((m, i) => m !== p.movimentos[i]) ? movs : null
 }
