@@ -51,12 +51,14 @@ export async function moverCardExterno(diretor: string, b: Record<string, unknow
   const por = DIRETORES.find(d => d.id === diretor)?.nome ?? diretor
   const destino = b.coluna as number
   const movidos: { numero: string; de: number; para: number }[] = []
+  const avisos: string[] = []
   for (const c of cards) {
     const r = await moverCard(c, destino, { por, motivo, ...(perdido ? { perdido: true } : {}) })
     if (!r.ok) return { ok: false, status: 500, erro: `Erro ao mover ${c.numero}.${movidos.length ? ` Já movidos: ${movidos.map(m => m.numero).join(", ")}.` : ""}` }
+    if (r.aviso) avisos.push(r.aviso)
     movidos.push({ numero: c.numero, de: c.coluna, para: destino })
   }
   const agora = new Date()
   const registro: RegistroPerdido | undefined = perdido ? { autor: diretor, em: brasilia(agora), emIso: agora.toISOString(), cards: movidos, ...(lote ? { lote } : {}), motivo } : undefined
-  return { ok: true, ...(registro ? { registro } : {}), resultado: `${movidos.map(m => m.numero).join(", ")} movido para "${COLUNAS_KANBAN[destino]}" (${motivo}).`, movidos }
+  return { ok: true, ...(registro ? { registro } : {}), resultado: `${movidos.map(m => m.numero).join(", ")} movido para "${COLUNAS_KANBAN[destino]}" (${motivo}).${avisos.length ? ` ${[...new Set(avisos)].join(" ")}` : ""}`, movidos }
 }

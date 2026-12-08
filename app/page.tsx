@@ -2850,7 +2850,7 @@ export default function Home() {
                 const card = kanban.find(c => c.id === id)
                 if (!card || !motivo.trim()) return
                 setKanban(prev => prev.map(c => c.id === id ? { ...c, coluna: COL_PERDIDO, motivoPerdido: motivo.trim() } : c))
-                gravarPerda((url, init) => fetch(url, init), id, motivo).catch(() => {})
+                gravarPerda((url, init) => fetch(url, init), id, motivo, aviso => { setToast(aviso); setTimeout(() => setToast(""), 12000) }).catch(() => {})
                 if (card.numero) atualizarTracking(card.numero, COL_PERDIDO)
               }}
               onSetMotivo={(id, motivo) => {
