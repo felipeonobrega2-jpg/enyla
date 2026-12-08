@@ -18,6 +18,7 @@ import { CHAVE_PERGUNTA_VB, TEXTO_VB, deveFazerPerguntaVb, interpretarRespostaVb
 import { gravarNoConfig, perfilDaResposta, registrarPerguntaVb, tratarRespostaVb } from "./perguntaQuantidadeServidor"
 import { ehLeadOffset, faltaParaFichaOffset, temEstrelaPerto, travaOffset } from "./offsetRoteiro"
 import { PREFIXO_PERTO } from "./perto"
+import { copiouDadosAntigos, type Recebimento } from "./recebimento"
 import { arquivosDoCliente, contextoDaConversa, historicoDaConversa, pedidoAtendente, type Bloco } from "./pedidoAtendente"
 
 
@@ -33,7 +34,7 @@ export type ConversaLida = {
   mensagens: { id: string; from_me: boolean; corpo: string | null; tipo: string; ts: string }[]
 }
 
-type Cfg = { [CHAVE_PERGUNTA_VB]?: boolean; aberturaTeste?: TesteAbertura; apiKey?: string; guiaAtendimento?: string; filtroLeads?: string; agenteAuto?: { pequenoParceiro?: boolean }; vinculosWhatsapp?: Vinculos; conhecimentoAgente?: Conhecimento[]; estiloFelipe?: EstiloFelipe }
+type Cfg = { recebimento?: Recebimento; [CHAVE_PERGUNTA_VB]?: boolean; aberturaTeste?: TesteAbertura; apiKey?: string; guiaAtendimento?: string; filtroLeads?: string; agenteAuto?: { pequenoParceiro?: boolean }; vinculosWhatsapp?: Vinculos; conhecimentoAgente?: Conhecimento[]; estiloFelipe?: EstiloFelipe }
 
 // Arquivos que o cliente mandou (foto do frasco com régua, desenho ou PDF da caixa): a IA vê junto da conversa,
 // para tirar as medidas. Até 4, os mais recentes; o que não for imagem ou PDF (ex.: .cdr) fica de fora.
@@ -93,7 +94,7 @@ export async function atender(jid: string, opts: { cfg?: Cfg; automatico?: boole
   // mudar, a resposta guardada não vale mais
   const assinatura = assinar(JSON.stringify([
     mensagens.map(m => [m.id, m.corpo]), contexto, cfg.guiaAtendimento ?? "", filtroDoAgente(cfg),
-    (cfg.conhecimentoAgente ?? []).map(i => i.id), conv?.campanha ?? null,
+    (cfg.conhecimentoAgente ?? []).map(i => i.id), conv?.campanha ?? null, cfg.recebimento ?? null,
   ]))
   const conversaLida: ConversaLida = { nome: conv?.nome ?? null, clienteCadastrado: clienteAtivo, primeiraEm: primeira?.ts ?? null, mensagens }
   const ultimaId = mensagens[mensagens.length - 1].id
@@ -157,6 +158,10 @@ export async function atender(jid: string, opts: { cfg?: Cfg; automatico?: boole
   let a: Omit<ResultadoAtendente, "ultimaId">
   try { a = JSON.parse(texto) } catch { return { ok: false, erro: "A IA respondeu fora do formato. Tente de novo.", status: 502 } }
   if (a.resposta) a.resposta = corrigirCumprimento(a.resposta)
+  // Dados bancários antigos (banco, agência, conta) copiados do histórico: nunca saem sozinhos; o Felipe revisa
+  if (a.resposta && copiouDadosAntigos(a.resposta, cfg.recebimento)) {
+    a.alerta = "decisao_sua"; a.pode_enviar_sozinho = false; a.motivo_alerta = "A resposta repetiu banco/agência/conta antigos do histórico: confira os dados de pagamento antes de enviar"
+  }
   // Volume que o lead informou na pergunta numerada: a faixa vira o perfil (número exato só se ele digitou)
   if (respostaVb?.tipo === "faixa" && a.lead) {
     if (respostaVb.quantidade != null) {

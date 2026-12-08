@@ -9,6 +9,7 @@ import { textoEstilo, type EstiloFelipe } from "./estilo"
 import { nomeParaChamar } from "./nomeDePessoa"
 import { clienteDaConversa, ligacaoForte, type Vinculos } from "./vinculoWhatsapp"
 import { nomeChave } from "./negocio"
+import { blocoPagamentoParaIA, type Recebimento } from "./recebimento"
 import { COLUNAS_KANBAN, COL_PERDIDO, COL_FECHADO, COL_ENTREGUE } from "../types"
 
 export const ESQUEMA = {
@@ -132,7 +133,7 @@ export function historicoDaConversa(mensagens: { id: string; from_me: boolean; c
   }).join("\n")
 }
 
-type CfgPedido = { guiaAtendimento?: string; filtroLeads?: string; agenteAuto?: { pequenoParceiro?: boolean }; conhecimentoAgente?: Conhecimento[]; estiloFelipe?: EstiloFelipe }
+type CfgPedido = { recebimento?: Recebimento; guiaAtendimento?: string; filtroLeads?: string; agenteAuto?: { pequenoParceiro?: boolean }; conhecimentoAgente?: Conhecimento[]; estiloFelipe?: EstiloFelipe }
 export type OpcoesPedido = { automatico?: boolean; followUp?: 1 | 2 | 3; reativar?: { dias: number; motivo: string }; coletandoMql?: string; atrasoMin?: number; assumir?: boolean }
 
 // O pedido completo (sem o FALLBACK, que o chamador junta): texto idêntico ao de produção. "agora" é o que agoraParaIA()
@@ -186,6 +187,8 @@ Lead pequeno (menos de 1.000) no modo digital — vale sobre as regras gerais ac
 - Cliente pediu desconto ou propôs outro valor ("consegue arredondar nos 5?", "faz por 1.000?", "tem como melhorar?"): alerta "desconto", preencha contraproposta com o valor que ele pediu, e a resposta é curta e neutra, sem prometer nada ("Vou ver aqui o que consigo e já te falo"). Quem decide é o Felipe; o sistema manda a resposta dele.
 ` : ""}
 <roteiro_offset>${ROTEIRO_OFFSET}</roteiro_offset>
+
+${blocoPagamentoParaIA(cfg.recebimento)}
 
 Regras que nunca quebram:
 - Nunca ofereça ou aceite desconto, brinde, condição ou prazo especial: marque alerta "desconto" (ou "decisao_sua") e escreva uma resposta neutra que não promete nada ("vou ver aqui e já te falo").
