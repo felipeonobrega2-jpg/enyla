@@ -11,6 +11,7 @@ export default auth(async (req) => {
     pathname.startsWith("/login") ||
     pathname.startsWith("/track") ||
     pathname.startsWith("/pix") ||
+    pathname === "/api/pix-recebimento" ||     // chave/nome/cidade do Pix (a página /pix do cliente)
     pathname.startsWith("/aprovar") ||
     pathname === "/parceiros" ||                // cadastro público Parceiros ENYLA
     pathname === "/api/parceiros/cadastro" ||

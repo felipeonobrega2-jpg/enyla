@@ -9,6 +9,7 @@ import QRCode from "qrcode"
 import { Check, Copy, Loader2, Upload, FileText, AlertCircle, Sparkles, Palette, Send, CreditCard, Wallet } from "lucide-react"
 import { Caixa3D } from "@/app/components/Caixa3D"
 import { gerarPixPayload } from "@/app/lib/pix"
+import { RECEBIMENTO_ANTERIOR } from "@/app/lib/recebimento"
 import { formatarData } from "@/app/lib/formato"
 import type { Acompanhamento } from "@/app/lib/acompanhamentoDigital"
 import { AcompanhamentoDigital } from "./AcompanhamentoDigital"
@@ -547,7 +548,13 @@ function Pagamento({ p, titulo, valor, txid, descricao, sub, post, setP, onConfe
 }
 
 function PixBloco({ titulo, valor, txid, descricao, sub, onConferir, conferindo, pronto, cartao, aviso }: { titulo: string; valor: number; txid: string; descricao: string; sub: string; onConferir: () => void; conferindo: boolean; pronto?: { payload: string; imagem: string }; cartao?: React.ReactNode; aviso?: string }) {
-  const payload = useMemo(() => pronto?.payload ?? gerarPixPayload({ chave: "financeiro@enyla.com.br", nome: "Enyla", cidade: "Natal", valor, txid: txid.replace(/\W/g, ""), descricao }), [valor, txid, descricao, pronto?.payload])
+  // Reserva (o Asaas não devolveu o código): chave da config (fonte única); sem ela, o valor anterior
+  const [dest, setDest] = useState<{ chave: string; nome: string; cidade: string }>(RECEBIMENTO_ANTERIOR)
+  useEffect(() => {
+    if (pronto?.payload) return
+    fetch("/api/pix-recebimento", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(d => { if (d?.chave) setDest(d) }).catch(() => null)
+  }, [pronto?.payload])
+  const payload = useMemo(() => pronto?.payload ?? gerarPixPayload({ chave: dest.chave, nome: dest.nome, cidade: dest.cidade, valor, txid: txid.replace(/\W/g, ""), descricao }), [valor, txid, descricao, pronto?.payload, dest])
   const [qrGerado, setQr] = useState<string | null>(null)
   const [copiado, setCopiado] = useState(false)
   useEffect(() => { if (!pronto?.imagem) QRCode.toDataURL(payload, { width: 220, margin: 1, color: { dark: "#191625", light: "#ffffff" } }).then(setQr).catch(() => setQr(null)) }, [payload, pronto?.imagem])
