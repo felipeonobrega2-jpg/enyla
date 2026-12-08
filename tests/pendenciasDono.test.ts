@@ -3,7 +3,7 @@ import { pendencias, Sinais } from "../app/lib/pendenciasDono"
 import { escolherMidia } from "../app/lib/midiaAgente"
 
 const s = (x: Partial<Sinais> = {}): Sinais => ({
-  env: { asaas: false, pluggy: true, lalamoveProducao: false, cronSecret: false }, pluggyItens: 1,
+  env: { asaas: false, lalamoveProducao: false, cronSecret: false }, bancosConectados: 1,
   metaSaldo: 0.49, metaDiasRestantes: 0, metaTokenExpira: "2026-12-31T00:00:00Z", metaTokenTipo: "usuario",
   iaRecargaEm: "2026-11-05T00:00:00Z", iaDiasRestantes: 12, designer: false, villa: false, videos: 0, feitos: {}, ...x,
 })
