@@ -17,6 +17,7 @@ import { leituraFinanceira, carregarFinanceiro, AJUDA_FINANCEIRO } from "@/app/l
 import { custoPorLote, AJUDA_CUSTO_LOTE } from "@/app/lib/custoLoteExterno"
 import { ErroMeta } from "@/app/lib/metaAdsLeitura"
 import { leituraMetaAdsComFunil } from "@/app/lib/funilMetaAds"
+import { testeABParaLeitura } from "@/app/lib/testeABServidor"
 import { paradasParaLeitura } from "@/app/lib/metaCampanhaParada"
 import { acaoMetaAds } from "@/app/lib/metaAdsAcoes"
 import { ehComercial, podeAcionarComercial, comerciaisDoDiretor } from "@/app/lib/ordemComercial"
@@ -264,7 +265,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ area, ...l.corpo }, { status: l.status })
     }
     if (!AREAS.includes(area)) return NextResponse.json({ erro: `Área: ${AREAS.join(", ")}` }, { status: 400 })
-    return NextResponse.json({ area, em: hora(foto.em), dados: area === "producao" ? await producaoAtual(foto) : foto.detalhes[area], ...(area === "marketing" ? { campanhasParadas: await paradasParaLeitura() } : {}), ...(area === "comercial" ? { niveisDosLeads: await niveisDosLeads(foto.detalhes.comercial) } : {}), ...(area === "producao" ? { esperandoAEnyla24h: await lerEsperandoAEnyla() } : {}) })
+    return NextResponse.json({ area, em: hora(foto.em), dados: area === "producao" ? await producaoAtual(foto) : foto.detalhes[area], ...(area === "marketing" ? { campanhasParadas: await paradasParaLeitura(), testeAB: await testeABParaLeitura(req.nextUrl.searchParams) } : {}), ...(area === "comercial" ? { niveisDosLeads: await niveisDosLeads(foto.detalhes.comercial) } : {}), ...(area === "producao" ? { esperandoAEnyla24h: await lerEsperandoAEnyla() } : {}) })
   }
   if (o === "empresa") {
     const [planos, cfg] = await Promise.all([lerPlanos(), lerCampos<{ conhecimentoDiretoria?: Partial<Record<string, LicaoDiretor[]>> }>(["conhecimentoDiretoria"])])

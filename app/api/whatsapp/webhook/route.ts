@@ -12,7 +12,8 @@ import { conferirSinais, talvezAcertoSemanal, talvezCorrigirDigital, talvezAjust
 import { talvezAdicionarIdeias, talvezCadastrarSubcategorias, talvezAdicionarGastosFixos } from "@/app/lib/ideiasServidor"
 import { talvezConferirMeta } from "@/app/lib/metaSaldoServidor"
 import { talvezTesteAbertura } from "@/app/lib/aberturaABServidor"
-import { marcarOrigemPelaFrase, talvezMarcarOrigens } from "@/app/lib/origensWhatsappServidor"
+import { extrairReferral } from "@/app/lib/referralAnuncio"
+import { marcarOrigemPelaFrase, talvezMarcarOrigens, gravarReferral } from "@/app/lib/origensWhatsappServidor"
 import { talvezAvisarGastos } from "@/app/lib/gastosServidor"
 import { talvezCampanhaDigital } from "@/app/lib/campanhaDigitalServidor"
 import { talvezPedirMedida } from "@/app/lib/pedirMedidaServidor"
@@ -86,11 +87,15 @@ export async function POST(req: NextRequest) {
       const data = body.data as WaMessage
       const novas = new Set<string>()
       await gravarLote([data], { contarNaoLidas: true, novas })
-      // Clique no anúncio (o WhatsApp marca a primeira mensagem): grava a origem na hora, sem esperar a classificação do dia.
-      // Só uma dica para o funil e para o agente; nada do payload é usado além disso.
-      if (data?.key?.id && novas.has(data.key.id) && !data.key.fromMe && /externalAdReply|conversionSource|"ctwa/i.test(JSON.stringify(data))) {
-        const { data: salva } = await supabase.from("whatsapp_mensagens").select("jid").eq("id", data.key.id).maybeSingle()
-        if (salva?.jid) await supabase.from("whatsapp_conversas").update({ campanha: JSON.stringify({ canal: "anuncio", entrada: new Date().toISOString() }) }).eq("jid", salva.jid).is("campanha", null)
+      // Clique no anúncio (o WhatsApp marca a primeira mensagem): grava o referral exato (id do anúncio, link, título,
+      // ctwa_clid) e resolve conjunto e campanha pela leitura da Meta. Só leitura; não muda o Atendente nem envia nada.
+      const referral = extrairReferral(data)
+      if (data?.key?.id && novas.has(data.key.id) && !data.key.fromMe && (referral || /externalAdReply|conversionSource|"ctwa/i.test(JSON.stringify(data)))) {
+        const { data: salva } = await supabase.from("whatsapp_mensagens").select("jid, ts").eq("id", data.key.id).maybeSingle()
+        if (salva?.jid) {
+          await supabase.from("whatsapp_conversas").update({ campanha: JSON.stringify({ canal: "anuncio", entrada: new Date().toISOString() }) }).eq("jid", salva.jid).is("campanha", null)
+          if (referral) after(() => gravarReferral(salva.jid, referral, salva.ts).catch(e => console.error("[referral]", e)))
+        }
       }
       // Frase pronta do anúncio (o jeito que quase sempre identifica o lead): marca na hora
       else if (data?.key?.id && novas.has(data.key.id) && !data.key.fromMe && !deveIgnorar(data.key.remoteJid ?? "")) {

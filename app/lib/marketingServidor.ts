@@ -56,7 +56,7 @@ async function daMeta(cfg: Cfg, p: Periodo): Promise<Map<string, LinhaCampanha>>
   return out
 }
 
-export type Lead = { jid: string; campanhaId: string; campanhaNome: string; entrada: string; qualidade: ReturnType<typeof qualidadeDoLead>; orcamentos: number; pedidos: number; faturamento: number; informouVolume?: boolean }
+export type Lead = { jid: string; campanhaId: string; campanhaNome: string; entrada: string; qualidade: ReturnType<typeof qualidadeDoLead>; orcamentos: number; pedidos: number; faturamento: number; informouVolume?: boolean; adId?: string; adNome?: string; conjuntoId?: string; conjuntoNome?: string }
 
 // Leads do anúncio (com a data em que chegaram) e o que aconteceu com cada um: orçamento, pedido
 export async function leadsDoAnuncio(cfg: Cfg): Promise<Lead[]> {
@@ -67,7 +67,7 @@ export async function leadsDoAnuncio(cfg: Cfg): Promise<Lead[]> {
   const nomes = [...new Set((cards ?? []).map(c => c.nomeCliente).filter(Boolean))] as string[]
   const out: Lead[] = []
   for (const c of convs ?? []) {
-    let o: { canal?: string; campanhaId?: string; campanhaNome?: string; entrada?: string } = {}
+    let o: { canal?: string; campanhaId?: string; campanhaNome?: string; entrada?: string; adId?: string; adNome?: string; conjuntoId?: string; conjuntoNome?: string } = {}
     try { o = JSON.parse(c.campanha) } catch { continue }
     if (o.canal !== "anuncio") continue
     const entrada = o.entrada ?? c.criado_em
@@ -77,7 +77,7 @@ export async function leadsDoAnuncio(cfg: Cfg): Promise<Lead[]> {
     const doCliente = cli && ligacaoForte(c, cli) ? (cards ?? []).filter(k => nomeChave(k.nomeCliente) === nomeChave(cli.nome) && (!k.createdAt || k.createdAt >= entrada.slice(0, 10))) : []
     const fechados = doCliente.filter(k => k.coluna >= COL_FECHADO && k.coluna <= COL_ENTREGUE)
     out.push({
-      jid: c.jid, campanhaId: o.campanhaId ?? SEM_CAMPANHA, campanhaNome: o.campanhaNome ?? "Anúncio (campanha a identificar)", entrada,
+      jid: c.jid, adId: o.adId, adNome: o.adNome, conjuntoId: o.conjuntoId, conjuntoNome: o.conjuntoNome, campanhaId: o.campanhaId ?? SEM_CAMPANHA, campanhaNome: o.campanhaNome ?? "Anúncio (campanha a identificar)", entrada,
       qualidade: qualidadeDoLead(c), informouVolume: (dadosDaConversa(c.proxima_acao)?.quantidade ?? 0) > 0, orcamentos: doCliente.length, pedidos: fechados.length, faturamento: fechados.reduce((s, k) => s + (Number(k.preco) || 0), 0),
     })
   }
