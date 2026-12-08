@@ -40,7 +40,7 @@ export const SINAL_DIGITAL = 0.5
 import type { SituacaoArte } from "./digitalPrazo"
 export type StatusDigital = "aguardando_sinal" | "sinal_pago" | "arte" | "producao" | "enviado" | "cancelado"
 export type LinkCartao = { v: number; orderNsu: string; url: string; valor: number; em: string }
-export type EdicaoAcomp = { por: string; em: string; motivo: string; arteAprovadaAntes?: string | null; situacaoArteAntes?: string | null; prazoEntregaAntes?: string | null }
+export type EdicaoAcomp = { por: string; em: string; motivo: string; arteAprovadaAntes?: string | null; situacaoArteAntes?: string | null; prazoEntregaAntes?: string | null; statusAntes?: string | null; statusDepois?: string | null; enviadoEmAntes?: string | null; entregueEmAntes?: string | null }
 export type PedidoDigital = {
   id: string                       // DIG-0001
   jid: string; nome: string | null
@@ -62,6 +62,7 @@ export type PedidoDigital = {
   vistoEm?: string; ultimaVista?: string; vistas?: number   // quando o cliente abriu a página (só para o seu painel)
   lembretes?: { nivel: number; em: string }[]                // lembretes que o follow-up mandou
   statusEm?: string                                          // última mudança de status
+  enviadoEm?: string; entregueEm?: string                    // datas reais de envio e entrega (porta status_digital; só aditivo)
   // Fases 4–6: arte, produção na Villa, restante (com frete) e acerto semanal
   artes?: Arte[]; arteEnviadaEm?: string; arteAprovadaEm?: string; ajustes?: Ajuste[]
   arteAprovadaPor?: { por: string; em: string; trecho: string }   // aprovação confirmada por uma pessoa a partir da sugestão do WhatsApp
