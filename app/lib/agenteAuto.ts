@@ -59,6 +59,7 @@ import { temSinalDeVolume } from "./classificarLead"
 const MIN_ENTRE_RODADAS = 6          // follow-ups: no máximo uma rodada a cada 6 min (2 por rodada ≈ 20/h, dentro do limite de envios ativos)
 const HORAS_REPOUSO_TENTATIVA = 3     // tentado (enviou ou pulou): sai da frente por 3 h, para a fila andar
 
+import { ehTravaDeVoce, juntarSegurada, type SeguradaPelaTrava } from "./seguradasPelaTrava"
 export type Registro = RegistroAgente & { ids?: string[] }
 export type CfgAgente = { pedidosDigitais?: PedidoDigital[]; digital?: RegraDigital; agenteAuto?: AgenteAuto; agenteLog?: Registro[]; agenteMarcos?: Marcos; filtroLeads?: string; etiquetasWhatsapp?: { nome: string; cor: string }[]; agenteFollowupEm?: string; agenteSemCreditoEm?: string; agenteRetomadaEm?: string; agenteRetomadas?: string[]; agenteIds?: string[]; agenteTratadas?: string[] }
 export type Conversa = { jid: string; nome: string | null; telefone: string | null; etiquetas: string[] | null; status_lead: string | null }
@@ -577,6 +578,12 @@ async function reservarAtrasada(msgId: string) {
   if (anterior === true) await liberarTratada(chaveAtrasada(msgId, Math.floor(Date.now() / 600_000) - 1))
   return (await reservarTratada(chaveAtrasada(msgId))) !== false
 }
+// Atrasada que saiu sem enviar e sem passar pelo registro normal: grava o motivo no agenteLog (o vigia não explicava)
+async function registrarSaida(msgId: string, motivo: string, jidConhecido?: string) {
+  const jid = jidConhecido ?? await jidDaMensagem(msgId)
+  if (!jid) return
+  await registrar({ em: new Date().toISOString(), jid, nome: null, perfil: "indefinido", enviou: false, texto: "", motivo }).catch(() => null)
+}
 // Resposta atrasada que falhou de novo (IA ainda fora, cota cheia): volta para a fila, sem mandar nada ao lead
 async function voltarParaFila(jid: string, msgId: string) {
   // libera a trava: a próxima rodada tenta de novo
@@ -628,7 +635,7 @@ async function responderProspectoParceiro(cfg: CfgAgente, msgId: string, jid: st
 export async function responderSozinho(msgId: string, opts: { atrasada?: boolean } = {}) {
   const cfg = await lerCfg()
   const auto = cfg.agenteAuto
-  if (!auto?.ligado || !dentroDoHorario(auto.horario)) return
+  if (!auto?.ligado || !dentroDoHorario(auto.horario)) { if (opts.atrasada) await registrarSaida(msgId, auto?.ligado ? "atrasada: fora do horário do agente" : "atrasada: agente desligado"); return }
   const inicio = Date.now()
   // Saudação automática do lead: antes da espera, de aindaEhAUltima, do semFollowUp e da IA
   if (await segurarSaudacaoDoLead(cfg, msgId).catch(() => false)) return
@@ -642,7 +649,7 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
   // Gráfica do Prospector (também na resposta atrasada, em assumir e continuar e em retomar parados): modo parceiro,
   // com prompt próprio (não orça, não é cliente A/B/C). Excluída (opt-out/descartada): nada sai.
   const prospecto = await prospectoDoJid(jid)
-  if (prospecto && !MODO_PARCEIRO_LIGADO) return
+  if (prospecto && !MODO_PARCEIRO_LIGADO) { if (opts.atrasada) await registrarSaida(msgId, "atrasada: prospecto (modo parceiro desligado)", jid); return }
   if (prospecto) return responderProspectoParceiro(cfg, msgId, jid, prospecto, opts)
   // Cada mensagem do lead é respondida uma vez só (dois disparos ao mesmo tempo: só um passa)
   if (!await reservarMensagem(msgId) && !opts.atrasada) return
@@ -917,6 +924,10 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
     await avisarSegurado(cfg, c, `orçamento digital sem preço na tabela: ${semTabela}`, trava || velha ? "" : r.resposta).catch(() => null)
     await registrar({ ...base, texto: "", enviou: false, motivo: `Digital sem preço na tabela (${semTabela}): avisei você`, passo: "Sem tabela" })
   }
+  // Resposta atrasada segurada pela trava "precisa de você": vira item da caixa (também lead pequeno/Digital). Nada é enviado
+  // e a mensagem segue como tentada (uma tentativa por mensagem): a equipe decide.
+  if (trava && !velha && opts.atrasada && ehTravaDeVoce(trava))
+    await gravarCfg(d => ({ seguradasPelaTrava: juntarSegurada((d as { seguradasPelaTrava?: SeguradaPelaTrava[] }).seguradasPelaTrava, { jid, nome: conversa.nome, msgId, motivo: trava + (r.motivo_alerta ? ` · ${r.motivo_alerta}` : ""), em: new Date().toISOString() }) } as Partial<CfgAgente>)).catch(() => null)
   if (trava || velha) return registrar({ ...base, enviou: false, motivo: trava ?? "chegou mensagem nova enquanto preparava" + (r.motivo_alerta ? ` · ${r.motivo_alerta}` : "") })
 
   // Instagram na mesma mensagem da primeira resposta (um envio só: metade da cota e menos cara de robô)

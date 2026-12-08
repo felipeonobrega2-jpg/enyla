@@ -149,6 +149,13 @@ export async function paraResolver(cfg: { grandesNegocios?: import("./grandesNeg
       itens.push({ tipo: "esperando", titulo: e.pedido ? `${e.nome} · ${e.pedido}` : e.nome, detalhe: `${e.pedido ? "cliente com pedido ativo" : "lead"} esperando a Enyla há ${h}`, valor: null, jid: e.jid, numero: e.pedido, desde: e.desde, nivel: e.pedido ? "perigo" : "alerta" })
     }
   }
+  // Conversa de lead segurada pela trava numa resposta atrasada: nada foi enviado, a equipe decide (inclui lead pequeno/Digital)
+  {
+    const { itensSeguradosParaCaixa } = await import("./seguradasPelaTrava")
+    const ja = new Set(itens.filter(i => i.tipo === "esperando" && i.jid).map(i => i.jid))
+    for (const i of itensSeguradosParaCaixa((cfg as { seguradasPelaTrava?: import("./seguradasPelaTrava").SeguradaPelaTrava[] }).seguradasPelaTrava, agora).slice(0, 15))
+      if (!ja.has(i.jid)) itens.push(i)
+  }
   // Grande negócio com o próximo passo vencido (ou sem próximo passo): sobe logo depois do sistema
   const { precisaDeVoce } = await import("./grandesNegocios")
   for (const g of cfg.grandesNegocios ?? []) {
