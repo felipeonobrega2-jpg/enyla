@@ -278,3 +278,24 @@ describe("contasNovasDoBanco", () => {
     expect(r2.contas).toHaveLength(0)
   })
 })
+
+describe("entrada de cliente com regra ensinada: a conciliação do pedido vem antes", () => {
+  const regra = { chave: "bruno perfumes ltda", tipo: "entrada" as const, acao: "lancar" as const, categoria: "vendas", vezes: 3, seguidas: 0 }
+  const entrada = (p: Partial<TxBanco> = {}) => tx({ tipo: "entrada", valor: 4770, data: "2026-10-28", contraparte_nome: "BRUNO PERFUMES LTDA", ...p })
+  const args = { lancamentos: [], fornecedores: [], jaVinculados: new Set<string>() }
+
+  it("com pedido em aberto: usa o vínculo do pedido, não a regra", async () => {
+    const { montarPedidos } = await import("@/app/lib/negocio")
+    const { card } = await import("./fixtures")
+    const bruno = card({ numero: "ORC-2", nomeCliente: "Bruno Perfumes", preco: 9540, coluna: 7 })
+    const sg = sugerir({ ...args, tx: entrada(), pedidos: montarPedidos([bruno], []), regras: [regra] })
+    expect(sg).toMatchObject({ acao: "criar", origem: "conciliacao", lancamentos: [{ cardId: bruno.id }] })
+  })
+  it("sem pedido: a regra continua valendo", () => {
+    expect(sugerir({ ...args, tx: entrada(), pedidos: [], regras: [regra] })).toMatchObject({ acao: "criar", origem: "regra" })
+  })
+  it("saída para fornecedor com regra não muda", () => {
+    const r = { ...regra, chave: "posto ipiranga", tipo: "saida" as const, categoria: "combustivel" }
+    expect(sugerir({ ...args, tx: tx({ tipo: "saida", contraparte_nome: "POSTO IPIRANGA" }), pedidos: [], regras: [r] })).toMatchObject({ acao: "criar", origem: "regra" })
+  })
+})

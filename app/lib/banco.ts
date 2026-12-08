@@ -231,6 +231,19 @@ export function sugerir(args: {
     }
   }
 
+  // 4. Recebimento de cliente: a conciliação do extrato (pagador × pedidos em aberto). Roda antes da regra ensinada:
+  //    o Pix de cliente com regra precisa receber o vínculo do pedido (loteId/cardId), senão o saldo do lote não conta.
+  //    A regra só vale se a conciliação não achar nada
+  if (tx.tipo === "entrada") {
+    const [r] = conciliar({ entradas: [{ id: tx.id, data: tx.data, valor: tx.valor, descricao: tx.descricao, pagador: tx.contraparte_nome ?? undefined }], pedidos: args.pedidos, lancamentos, memoria: args.memoria })
+    const melhor = r?.sugestoes[0]
+    if (melhor && (r.status === "automatico" || r.status === "sugestao")) {
+      const a = aplicarConciliacao({ id: tx.id, data: tx.data, valor: tx.valor, descricao: tx.descricao, pagador: tx.contraparte_nome ?? undefined }, melhor.candidato)
+      const motivo = `${melhor.candidato.pedido?.numero ?? ""} ${melhor.candidato.pedido?.nomeCliente ?? ""} · ${melhor.motivos.join(", ")}`.trim()
+      if (a.atualizar) return { acao: "atualizar", lancamentoId: a.atualizar.id, campos: a.atualizar.campos, motivo }
+      if (a.criar) return { acao: "criar", origem: "conciliacao", motivo, lancamentos: [a.criar] }
+    }
+  }
   // 3. Regra ensinada
   const regra = regras.find(r => r.chave === chave && r.tipo === tx.tipo)
   if (regra?.acao === "ignorar") return { acao: "ignorar", motivo: `você ensinou a ignorar (${tx.contraparte_nome ?? tx.descricao})` }
@@ -251,17 +264,6 @@ export function sugerir(args: {
       return { acao: "criar", origem: "regra", motivo: "transferência para você: distribuição de lucros (o seu salário)", lancamentos: [{ ...base, tipo: "despesa", categoria: "salarios", subcategoria: "Distribuição de Lucros", descricao: `Distribuição de lucros${tx.contraparte_nome ? ` — ${tx.contraparte_nome}` : ""}` }] }
   }
 
-  // 4. Recebimento de cliente: a conciliação do extrato (pagador × pedidos em aberto)
-  if (tx.tipo === "entrada") {
-    const [r] = conciliar({ entradas: [{ id: tx.id, data: tx.data, valor: tx.valor, descricao: tx.descricao, pagador: tx.contraparte_nome ?? undefined }], pedidos: args.pedidos, lancamentos, memoria: args.memoria })
-    const melhor = r?.sugestoes[0]
-    if (melhor && (r.status === "automatico" || r.status === "sugestao")) {
-      const a = aplicarConciliacao({ id: tx.id, data: tx.data, valor: tx.valor, descricao: tx.descricao, pagador: tx.contraparte_nome ?? undefined }, melhor.candidato)
-      const motivo = `${melhor.candidato.pedido?.numero ?? ""} ${melhor.candidato.pedido?.nomeCliente ?? ""} · ${melhor.motivos.join(", ")}`.trim()
-      if (a.atualizar) return { acao: "atualizar", lancamentoId: a.atualizar.id, campos: a.atualizar.campos, motivo }
-      if (a.criar) return { acao: "criar", origem: "conciliacao", motivo, lancamentos: [a.criar] }
-    }
-  }
   return null   // fica para a IA
 }
 
