@@ -104,6 +104,7 @@ export type Configuracoes = {
   contasDoBanco?: import("./lib/banco").ContasDoBanco        // conta do banco → conta do cadastro (gravado pelo servidor)
   pluggyStatus?: import("./lib/bancoServidor").StatusPluggy  // última sincronização (gravado pelo servidor)
   regrasBanco?: import("./lib/banco").RegraBanco[]           // aprendidas com as suas correções (gravado pelo servidor)
+  recebimento?: import("./lib/recebimento").Recebimento    // onde os Pix dos clientes caem (fonte única: página /pix, Digital e Atendente)
   guiaAtendimento?: string                                 // como você conversa: a IA lê antes de sugerir mensagens
   filtroLeads?: string                                     // quem é ICP e como filtrar os leads: o agente lê antes de responder
   agenteAuto?: import("./lib/agenteLeads").AgenteAuto      // modo automático do agente de leads

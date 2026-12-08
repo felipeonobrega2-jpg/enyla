@@ -12,6 +12,7 @@ import { normalizarMetas } from "../lib/metas"
 import { normalizarProducao } from "../lib/producao"
 import { brl, num } from "../utils"
 import { useTheme, ThemeChoice } from "./ThemeProvider"
+import { type Recebimento } from "../lib/recebimento"
 import { Pagina, CabecalhoPagina, Cartao, TituloCartao, Segmentado, Botao } from "./ds"
 import AgenteLeadsCard from "./AgenteLeadsCard"
 import ContatosProtegidosCard from "./ContatosProtegidosCard"
@@ -240,6 +241,21 @@ export function ConfigView({ config, onSave, onExportar, onImportar, clientes = 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
         <div className="space-y-4">
           <DependeDeVoceCard onIr={onIr} />
+          <Cartao className="ds-entrada">
+            <TituloCartao titulo="Recebimento (Pix dos clientes)" icone={<KeyRound className="w-4 h-4" />}
+              sub="Fonte única: a página /pix, o Pix reserva do pedido Digital e o Atendente leem daqui. Em branco, vale a chave de antes (financeiro@enyla.com.br)." />
+            <p className="text-[12px] text-[#b4570a] bg-[#fff6ea] rounded-lg px-3 py-2 mb-3">Os Pix dos clientes caem no Itaú · 07f6. Informe a chave Pix do Itaú.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {([["chavePix", "Chave Pix"], ["favorecido", "Favorecido"], ["banco", "Banco"], ["agencia", "Agência"], ["conta", "Conta"], ["cidade", "Cidade (QR do Pix)"]] as [keyof Recebimento, string][]).map(([k, rotulo]) => (
+                <label key={k} className="block">
+                  <span className="text-[11px] text-[#898892]">{rotulo}</span>
+                  <input value={draft.recebimento?.[k] ?? ""} onChange={e => setDraft(d => ({ ...d, recebimento: { ...d.recebimento, [k]: e.target.value } }))}
+                    className="mt-1 w-full h-9 rounded-lg px-3 text-[12.5px] text-[#191625] bg-white focus:outline-none focus:ring-2 focus:ring-[#8456e8]/20 focus:border-[#8456e8] ds-borda" />
+                </label>
+              ))}
+            </div>
+            <p className="text-[11px] text-[#898892] mt-1.5">Salva com o botão Salvar da página. Banco, agência e conta só vão ao cliente pelo Atendente; a página /pix usa chave e cidade.</p>
+          </Cartao>
           {/* Aparência */}
           <Cartao className="ds-entrada">
             <TituloCartao titulo="Aparência" icone={<Palette className="w-4 h-4" />} sub="“Sistema” acompanha a preferência do seu dispositivo. Vale só para este navegador." />
