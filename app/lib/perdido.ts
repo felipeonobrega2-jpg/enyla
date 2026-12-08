@@ -10,13 +10,18 @@ export const motivoValido = (motivo: string) => motivo.trim().length > 0
 export const corpoPerda = (motivo: string) => ({ coluna: COL_PERDIDO, motivoPerdido: motivo.trim() })
 
 // Grava a perda no servidor. Só PATCH; nunca DELETE. Sem motivo, não grava nada.
-export async function gravarPerda(fetchFn: FetchLike, cardId: string, motivo: string): Promise<boolean> {
+export async function gravarPerda(fetchFn: FetchLike, cardId: string, motivo: string, onAviso?: (aviso: string) => void): Promise<boolean> {
   if (!motivoValido(motivo)) return false
-  await fetchFn(`/api/kanban/${cardId}`, {
+  const r = await fetchFn(`/api/kanban/${cardId}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(corpoPerda(motivo)),
   })
+  // O servidor devolve `aviso` quando estornou o a receber do pedido perdido ou quando um card do lote segue ganho
+  if (onAviso) {
+    const j = await (r as { json?: () => Promise<{ aviso?: string }> } | undefined)?.json?.().catch(() => null)
+    if (j?.aviso) onAviso(j.aviso)
+  }
   return true
 }
 

@@ -10,6 +10,7 @@ import { lerSugestoes, decidirSugestao } from "@/app/lib/arteAprovadaServidor"
 import { auth } from "@/auth"
 import { prazoDoPedido } from "@/app/lib/digitalPrazo"
 import { gravarDigitalExterno } from "@/app/lib/gravarDigitalExterno"
+import { estornarReceitasPendentesDigital } from "@/app/lib/digitalCancelado"
 
 type Dados = { pedidosDigitais?: PedidoComBriefing[]; digitalContatos?: ContatosDigital; digital?: import("@/app/lib/precoDigital").RegraDigital & { prazoPadraoDiasUteis?: number | null } }
 
@@ -173,5 +174,6 @@ O pedido está aqui: ${linkPedido(novo.id)}`
     return { ...n, arteAprovadaEm: n.arteAprovadaEm ?? new Date().toISOString(), restante: restanteUnico(n, todos) }
   })
   if (!novo) return NextResponse.json({ erro: "Esse status não vem agora." }, { status: 400 })
+  if (novo.status === "cancelado") await estornarReceitasPendentesDigital(novo.id).catch(e => console.error("estorno digital cancelado:", e))
   return NextResponse.json({ ok: true, status: novo.status })
 }

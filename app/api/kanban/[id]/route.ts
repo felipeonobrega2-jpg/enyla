@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { supabase } from "@/app/lib/supabase"
+import { tratarPedidoPerdido } from "@/app/lib/pedidoPerdido"
+import { COL_PERDIDO } from "@/app/types"
 
 export async function PATCH(
   req: NextRequest,
@@ -63,7 +65,9 @@ export async function PATCH(
       console.error("Kanban PATCH error:", error)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
-    return NextResponse.json({ ok: true })
+    // Pedido perdido: estorna o a receber fantasma (lote inteiro perdido) ou avisa (algum card segue ganho)
+    const perdido = safeBody.coluna === COL_PERDIDO ? await tratarPedidoPerdido(id).catch(() => null) : null
+    return NextResponse.json({ ok: true, ...(perdido?.aviso ? { aviso: perdido.aviso, estornados: perdido.estornados } : {}) })
   } catch (e) {
     console.error(e)
     return NextResponse.json({ error: "DB error" }, { status: 500 })
