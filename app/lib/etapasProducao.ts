@@ -65,8 +65,10 @@ function lotesDoPedido(c: CardProducao, l?: { movimentos?: MovimentoFornecedor[]
   })
 }
 
-/** JSON do detalhe da produção (até 7000 caracteres: se passar, tira o histórico por etapa e depois pedidos). */
-export function detalheProducao(cards: CardProducao[], rastreios: Rastreio[], nomes: string[], hoje = hojeBrasilia(), lotes?: { movimentos?: MovimentoFornecedor[]; rodadas?: Rodada[]; nomeFornecedor?: (id: string) => string }): string {
+type Lotes = { movimentos?: MovimentoFornecedor[]; rodadas?: Rodada[]; nomeFornecedor?: (id: string) => string }
+
+/** Pedidos Offset em produção com tudo (histórico por etapa incluso), SEM nenhum corte. A porta externa pagina em cima disto. */
+export function pedidosProducao(cards: CardProducao[], rastreios: Rastreio[], nomes: string[], hoje = hojeBrasilia(), lotes?: Lotes) {
   const medio = prazoMedioPorEtapa(rastreios, nomes, hoje)
   const porNumero = new Map(rastreios.map(r => [r.numero, r.etapas]))
   const pedidos = cards.map(c => {
@@ -84,6 +86,12 @@ export function detalheProducao(cards: CardProducao[], rastreios: Rastreio[], no
       etapas: es.map<Passagem>(e => ({ etapa: nomes[e.coluna] ?? String(e.coluna), entrou: e.entrou, saiu: e.saiu, diasUteis: diasDe(e, hoje) })),
     }
   })
+  return { medio, pedidos }
+}
+
+/** JSON do detalhe da produção para o prompt do chat (até 7000 caracteres: se passar, tira o histórico por etapa e depois pedidos). */
+export function detalheProducao(cards: CardProducao[], rastreios: Rastreio[], nomes: string[], hoje = hojeBrasilia(), lotes?: Lotes): string {
+  const { medio, pedidos } = pedidosProducao(cards, rastreios, nomes, hoje, lotes)
   const monta = (p: unknown[]) => JSON.stringify({ prazoMedioPorEtapa: medio, pedidos: p })
   let s = monta(pedidos)
   if (s.length <= LIMITE) return s

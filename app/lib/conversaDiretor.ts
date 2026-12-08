@@ -11,9 +11,9 @@ import { lerConversa, gravarConversa, gravarPlano, pedirFerramenta, type AcaoCon
 import { lerCampos, mudarConfig } from "./configAtomica"
 import { COLUNAS_KANBAN } from "../types"
 import { ehComercial, ordenarComercial, comerciaisDoDiretor } from "./ordemComercial"
-import { detalheProducao } from "./etapasProducao"
+import { detalheProducao, pedidosProducao } from "./etapasProducao"
 import type { ConfigProducao } from "./producao"
-import { comDigital } from "./digitalProducao"
+import { comDigital, digitaisEmProducao } from "./digitalProducao"
 import type { Rastreio } from "./prazoProducao"
 import { definirFeriadosLocais } from "./diasUteis"
 import { CONFIG_PADRAO } from "../config"
@@ -43,9 +43,19 @@ async function lerDigitais(): Promise<Parameters<typeof comDigital>[1]> {
 // Versão do código que montou a foto: deploy novo invalida a foto guardada no banco
 export const VERSAO_CODIGO = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.VERCEL_DEPLOYMENT_ID ?? process.env.npm_package_version ?? "local"
 
+// Etapas (colunas do kanban) que entram na leitura de produção: 2 a 8 (as de depois do pedido aprovado até antes de entregue)
+const cardsDeProducao = (ctx: Ctx) => ctx.kanban.filter(c => c.coluna >= 2 && c.coluna <= 8).map(c => ({ ...c, chave: c.loteId ? `lote-${c.loteId}` : `card-${c.id}`, aguardandoPagamento: ctx.segurados[c.numero] ?? null }))
+const lotesDe = (prod?: ConfigProducao) => prod ? { movimentos: prod.movimentos, rodadas: prod.rodadas, nomeFornecedor: (id: string) => prod.fornecedores?.find(f => f.id === id)?.nome ?? id } : undefined
 function producaoBase(ctx: Ctx, rastreios: Rastreio[], prod?: ConfigProducao): string {
-  return detalheProducao(ctx.kanban.filter(c => c.coluna >= 2 && c.coluna <= 8).map(c => ({ ...c, chave: c.loteId ? `lote-${c.loteId}` : `card-${c.id}`, aguardandoPagamento: ctx.segurados[c.numero] ?? null })), rastreios, COLUNAS_KANBAN as unknown as string[], undefined,
-    prod ? { movimentos: prod.movimentos, rodadas: prod.rodadas, nomeFornecedor: id => prod.fornecedores?.find(f => f.id === id)?.nome ?? id } : undefined)
+  return detalheProducao(cardsDeProducao(ctx), rastreios, COLUNAS_KANBAN as unknown as string[], undefined, lotesDe(prod))
+}
+
+/** Porta externa (?o=detalhe&area=producao): lê agora e monta a lista COMPLETA (Offset e Digital), sem o teto de 7.000
+ *  caracteres do prompt do chat. Só leitura; o corte do chat (detalheProducao/comDigital) segue como era. */
+export async function producaoCompleta() {
+  const ctx = await coletarContexto()
+  const [rastreios, digitais, cfg] = await Promise.all([lerRastreios(), lerDigitais(), lerCampos<{ producao?: ConfigProducao }>(["producao"]).catch(() => ({}) as { producao?: ConfigProducao })])
+  return { ...pedidosProducao(cardsDeProducao(ctx), rastreios, COLUNAS_KANBAN as unknown as string[], undefined, lotesDe(cfg.producao)), digitais: digitaisEmProducao(digitais) }
 }
 
 /** Detalhe da produção para a porta externa: a base vem da foto, mas o bloco digital é montado na hora da leitura
