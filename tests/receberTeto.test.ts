@@ -18,6 +18,11 @@ vi.mock("@/app/lib/supabase", () => {
           }
           return b
         },
+        upsert: (d: Linha) => {
+          const i = db[tabela].findIndex(r => r.id === d.id)
+          if (i >= 0) Object.assign(db[tabela][i], d); else db[tabela].push({ ...d })
+          return { select: async () => ({ data: [d], error: null }) }
+        },
         update: (d: Linha) => ({ eq: async (c: string, v: unknown) => { for (const r of db[tabela]) if (r[c] === v) Object.assign(r, d); return { error: null } } }),
       }),
     },
@@ -28,6 +33,8 @@ import { tratarPedidoPerdido, avaliarReceitaPendente } from "@/app/lib/pedidoPer
 import { montarPedidos, recebiveis, caixaDoPeriodo } from "@/app/lib/negocio"
 import { valoresPendentesContaveis, ehLinkPix } from "@/app/lib/receberTeto"
 import { isReceitaPendenteDentroDoTeto } from "@/app/lib/financeiro"
+import { POST } from "@/app/api/lancamentos/route"
+import { estornarReceitasPendentesDigital } from "@/app/lib/digitalCancelado"
 import { card, receita } from "./fixtures"
 import type { LancamentoFinanceiro } from "@/app/types"
 
@@ -127,6 +134,64 @@ describe("#361 a receber nunca passa do saldo", () => {
     const ps = montarPedidos([c], lancs)
     expect(ps[0].aReceber).toBe(0)
     expect(caixa(lancs, ps).aReceber).toBe(0)
+  })
+
+  const post = async (b: Record<string, unknown>) => {
+    const r = await POST(new Request("http://x/api/lancamentos", { method: "POST", body: JSON.stringify(b) }) as never)
+    return { status: r.status, json: await r.json() as Record<string, unknown> }
+  }
+  const base = { tipo: "receita", status: "pendente", descricao: "Parcela", dataVencimento: "2099-01-01", loteId: "L5", criadoEm: "x" }
+
+  it("upsert de lançamento que já existe: grava como veio (valor mantido, sem 409, sem ignorado)", async () => {
+    db.KanbanCard = [{ id: "c1", numero: "O1", coluna: 3, preco: 1000, loteId: "L5" }]
+    db.LancamentoFinanceiro = [
+      { id: "g1", tipo: "receita", status: "pago", valor: 1000, descricao: "Pgto", loteId: "L5" },
+      { id: "e1", tipo: "receita", status: "pendente", valor: 200, descricao: "Parcela", loteId: "L5" },
+    ]
+    const r = await post({ ...base, id: "e1", valor: 500 })
+    expect(r.status).toBe(200)
+    expect(r.json.ignorado).toBeUndefined()
+    expect(db.LancamentoFinanceiro.find(l => l.id === "e1")?.valor).toBe(500)
+  })
+
+  it("lançamento novo acima do saldo continua limitado; sem saldo, recusado (409)", async () => {
+    db.KanbanCard = [{ id: "c1", numero: "O1", coluna: 3, preco: 1000, loteId: "L5" }]
+    db.LancamentoFinanceiro = [{ id: "g1", tipo: "receita", status: "pago", valor: 700, descricao: "Pgto", loteId: "L5" }]
+    const r = await post({ ...base, id: "n1", valor: 500 })
+    expect(r.status).toBe(200)
+    expect(db.LancamentoFinanceiro.find(l => l.id === "n1")?.valor).toBe(300)
+    db.LancamentoFinanceiro.push({ id: "g2", tipo: "receita", status: "pago", valor: 300, descricao: "Pgto", loteId: "L5" })
+    expect((await post({ ...base, id: "n2", valor: 50 })).status).toBe(409)
+    expect(db.LancamentoFinanceiro.some(l => l.id === "n2")).toBe(false)
+  })
+
+  it("link Pix novo sem pedido fechado fica fora do livro", async () => {
+    db.KanbanCard = [{ id: "c1", numero: "ORC-1", coluna: 0, preco: 1845, loteId: "L1" }]
+    const r = await post({ ...base, id: "pix1", valor: 1845, descricao: "PIX · Lote ADA-001", categoria: "pix_link", loteId: "L1" })
+    expect(r.json.ignorado).toBe(true)
+    expect(db.LancamentoFinanceiro).toHaveLength(0)
+  })
+
+  it("Digital cancelado: estorna o restante pendente (lógico, sistema) e não toca no sinal pago", async () => {
+    db.LancamentoFinanceiro = [
+      { id: "dig-DIG-1-sinal", tipo: "receita", status: "pago", valor: 100, descricao: "Sinal" },
+      { id: "dig-DIG-1-restante", tipo: "receita", status: "pendente", valor: 300, descricao: "Restante", obs: "digital:DIG-1:restante" },
+    ]
+    expect((await estornarReceitasPendentesDigital("DIG-1")).estornados).toBe(1)
+    const l = db.LancamentoFinanceiro.find(x => x.id === "dig-DIG-1-restante") as Linha
+    expect(l.estornadoPor).toBe("sistema")
+    expect(String(l.obs)).toContain("pedido Digital cancelado")
+    expect(estornado("dig-DIG-1-sinal")).toBe(false)
+    expect(db.LancamentoFinanceiro).toHaveLength(2)
+  })
+
+  it("Digital cancelado com receita paga: nada estornado", async () => {
+    db.LancamentoFinanceiro = [
+      { id: "dig-DIG-2-sinal", tipo: "receita", status: "pago", valor: 100, descricao: "Sinal" },
+      { id: "dig-DIG-2-restante", tipo: "receita", status: "pago", valor: 300, descricao: "Restante" },
+    ]
+    expect((await estornarReceitasPendentesDigital("DIG-2")).estornados).toBe(0)
+    expect(estornado("dig-DIG-2-sinal") || estornado("dig-DIG-2-restante")).toBe(false)
   })
 
   it("com saldo, o a receber conta só até o saldo", () => {

@@ -41,10 +41,16 @@ export async function POST(req: NextRequest) {
       obs:             body.obs ?? null,
       criadoEm:        body.criadoEm,
     })
-    const av = await avaliarReceitaPendente(payload)
-    if (av.acao === "ignorar") return NextResponse.json({ ok: true, ignorado: true, aviso: av.motivo })
-    if (av.acao === "recusar") return NextResponse.json({ error: av.motivo }, { status: 409 })
-    payload.valor = av.valor
+    // O teto vale só para lançamento NOVO: o upsert também regrava um que já existe, e esse grava como veio.
+    let aviso: string | undefined
+    const existe = payload.id ? !!(await supabase.from("LancamentoFinanceiro").select("id").eq("id", payload.id).maybeSingle()).data : false
+    if (!existe) {
+      const av = await avaliarReceitaPendente(payload)
+      if (av.acao === "ignorar") return NextResponse.json({ ok: true, ignorado: true, aviso: av.motivo })
+      if (av.acao === "recusar") return NextResponse.json({ error: av.motivo }, { status: 409 })
+      payload.valor = av.valor
+      aviso = av.aviso
+    }
     console.log("LANC POST payload:", JSON.stringify(payload))
     const { data, error } = await supabase.from("LancamentoFinanceiro").upsert(payload, { onConflict: "id" }).select()
     console.log("LANC POST result:", JSON.stringify({ data, error }))
@@ -52,7 +58,7 @@ export async function POST(req: NextRequest) {
       console.error("LancamentoFinanceiro upsert error:", error)
       return NextResponse.json({ error: error.message, details: error }, { status: 500 })
     }
-    return NextResponse.json({ ok: true, saved: data, ...(av.aviso ? { aviso: av.aviso } : {}) })
+    return NextResponse.json({ ok: true, saved: data, ...(aviso ? { aviso } : {}) })
   } catch (e) {
     console.error(e)
     return NextResponse.json({ error: "DB error" }, { status: 500 })
