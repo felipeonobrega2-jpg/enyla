@@ -413,7 +413,7 @@ export async function sugerirPendentes(prazoMs = 45_000): Promise<{ feitas: numb
     // Refaz com as regras de hoje: "lançar" da IA, "escolher" e "sem pista" (o que você ensinou depois pode resolver)
     const sg0 = t.sugestao
     if (!sg0) continue
-    const refazivel = (sg0.acao === "criar" && sg0.origem === "ia") || sg0.acao === "escolher" || sg0.acao === "revisar"
+    const refazivel = (sg0.acao === "criar" && (sg0.origem === "ia" || (sg0.origem === "regra" && t.tipo === "entrada"))) || sg0.acao === "escolher" || sg0.acao === "revisar"
     if (!refazivel && !pares.has(t.id) && sg0.acao !== "ignorar") continue
     const d0 = sugerir({ tx: t, lancamentos, pedidos, fornecedores: cfg.fornecedores ?? [], regras, memoria: cfg.conciliacao, jaVinculados, documentosProprios: docsProprios, pares, negocios })
     // Devolução (foi e voltou / estorno) vale por cima de qualquer sugestão antiga; o resto só refaz o que era refazível
@@ -421,8 +421,10 @@ export async function sugerirPendentes(prazoMs = 45_000): Promise<{ feitas: numb
     if (!refazivel && !deDevolucao) continue
     // Regra nova (sua ou do histórico) para o que estava "sem pista" ou com a IA: passa a valer
     const daRegraNova = d0?.acao === "criar" && d0.origem === "regra" && (sg0.acao === "revisar" || (sg0.acao === "criar" && sg0.origem === "ia"))
+    // Entrada que a regra lançaria sozinha e agora a conciliação achou o pedido: troca pela conciliação (com loteId/cardId)
+    const daConciliacao = d0?.acao === "criar" && d0.origem === "conciliacao" && sg0.acao === "criar" && sg0.origem === "regra"
     const d = d0 && daRegraNova ? completarSugestao(d0, t, cfg, regras) : d0
-    if (d && (d.acao === "vincular" || d.acao === "atualizar" || d.acao === "escolher" || daRegraNova || deDevolucao) && JSON.stringify(d) !== JSON.stringify(sg0)) {
+    if (d && (d.acao === "vincular" || d.acao === "atualizar" || d.acao === "escolher" || daRegraNova || daConciliacao || deDevolucao) && JSON.stringify(d) !== JSON.stringify(sg0)) {
       if (d.acao === "vincular" || d.acao === "atualizar") jaVinculados.add(d.lancamentoId)
       voltar.push({ id: t.id, sugestao: d }); lista = lista.filter(x => x.id !== t.id)
     }
