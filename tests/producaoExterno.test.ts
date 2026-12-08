@@ -49,3 +49,11 @@ describe("producaoExterno", () => {
     expect(lerProducao(base, { pagina: "0" }).status).toBe(400)
   })
 })
+
+describe("ajuda de produção — etapas", () => {
+  it("diz que entram as colunas 2 a 8 e ficam de fora 0, 1 e 9", async () => {
+    const { AJUDA_PRODUCAO } = await import("../app/lib/producaoExterno");
+    expect(AJUDA_PRODUCAO).toContain("colunas 2 a 8");
+    expect(AJUDA_PRODUCAO).toContain("Orçamento (0), Fechado (1) e Entregue (9)");
+  });
+});
