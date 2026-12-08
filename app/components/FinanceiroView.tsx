@@ -7,6 +7,7 @@ import { previsaoDeCaixa } from "../lib/caixa"
 import { normalizarProducao } from "../lib/producao"
 import React, { useState, useMemo, useEffect, useRef } from "react"
 import { CheckCircle2, Factory, TrendingUp, TrendingDown, DollarSign, Clock, AlertTriangle, Landmark, Plus, ChevronLeft, ChevronRight, ChevronDown, Search } from "lucide-react"
+import { valoresPendentesContaveis } from "../lib/receberTeto"
 import { montarPedidos, recebiveis, pixExpirado, Pedido } from "../lib/negocio"
 import { receberDigital, juntarPedidos, type PedidoParaReceber } from "../lib/receberDigital"
 import { CabecalhoPagina, Segmentado, Selo, Botao, Cartao, TituloCartao, Kpi, GradeKpis, LinhaLista, Vazio, ColunasDuplas } from "./ds"
@@ -23,7 +24,7 @@ import { BancoTab } from "./financeiro/BancoTab"
 import { FixasTab } from "./financeiro/FixasTab"
 import { FornecedoresTab } from "./financeiro/FornecedoresTab"
 import {
-  hoje, isReceitaPendenteValida, pedidosElegiveis as calcPedidosElegiveis,
+  hoje, isReceitaPendenteValida, isReceitaPendenteDentroDoTeto, pedidosElegiveis as calcPedidosElegiveis,
   calcularPedidosFechados, pedidosAbertos, contarNaoRegistrados, calcularVencidos, dreDoPeriodo, parceriasSemLancamento, idsNeutros, lancamentoNeutro, idsEntradaNaoReceita, lancamentoEntradaNaoReceita,
 } from "../lib/financeiro"
 
@@ -1273,6 +1274,7 @@ export function FinanceiroView({
 
   // Pedidos e recebíveis canônicos (mesma conta do Painel e de Pedidos)
   const pedidosLista = useMemo(() => montarPedidos(kanban, lancamentos), [kanban, lancamentos])
+  const tetoPendentes = useMemo(() => valoresPendentesContaveis(pedidosLista, hoje()), [pedidosLista])
   // Digital entra no mesmo "a receber" (Offset não muda): lista só os DIG na linha Digital, e os dois em Juntas
   const pedidosReceber = useMemo(() => juntarPedidos(pedidosLista, receberDigital((config as { pedidosDigitais?: PedidoParaReceber[] } | undefined)?.pedidosDigitais, lancamentos)), [pedidosLista, lancamentos, config])
   const rec = useMemo(() => recebiveis(pedidosReceber, lancamentos), [pedidosReceber, lancamentos])
@@ -1552,7 +1554,7 @@ export function FinanceiroView({
           const verLanc = (tipo: TipoLancamento | "", status: StatusLancamento | "") => {
             setFiltroTipo(tipo); setFiltroStatus(status); setFiltroCategoria(""); setFiltroRevisar(false); irAba("lancamentos")
           }
-          const proximos = lancamentos.filter(l => isReceitaPendenteValida(l) && !!l.dataVencimento).sort((a, b) => a.dataVencimento.localeCompare(b.dataVencimento)).slice(0, 8)
+          const proximos = lancamentos.filter(l => isReceitaPendenteDentroDoTeto(l, tetoPendentes) && !!l.dataVencimento).sort((a, b) => a.dataVencimento.localeCompare(b.dataVencimento)).slice(0, 8)
           const mesAtual = monthlyData12m[11]?.receita ?? 0
           const mesAnterior = monthlyData12m[10]?.receita ?? 0
           const variacao = mesAnterior > 0 ? (mesAtual - mesAnterior) / mesAnterior * 100 : null
@@ -1650,7 +1652,7 @@ export function FinanceiroView({
                 <Cartao padding={false}>
                   <div className="px-5 pt-5">
                     <TituloCartao titulo="Próximos recebimentos" icone={<Clock className="w-4 h-4" />}
-                      sub={`${lancamentos.filter(l => isReceitaPendenteValida(l)).length + negociosPendentes.length} cobranças pendentes`}
+                      sub={`${lancamentos.filter(l => isReceitaPendenteDentroDoTeto(l, tetoPendentes)).length + negociosPendentes.length} cobranças pendentes`}
                       acao={<Botao variante="fantasma" className="h-7 px-2 text-[11.5px]" onClick={() => irAba("receber")}>Ver tudo</Botao>} />
                   </div>
                   <div className="px-2 pb-2 -mt-1">
