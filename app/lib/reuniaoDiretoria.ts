@@ -59,7 +59,7 @@ async function todas<T>(tabela: string, sel = "*"): Promise<T[]> {
 // Tudo que um diretor precisa saber para decidir: números de cada área, norte (metas, cultura), resultado da reunião
 // anterior, quadro de funcionários, planos de cada diretor e ferramentas pedidas. Usado na reunião e nas conversas.
 export async function coletarContexto() {
-  const [{ montarHoje }, { financeiroDoAndar }, { unpackTerceirizado }, agendador, escritorio] = await Promise.all([
+  const [{ montarHoje }, { financeiroDoAndar, semEstornados },{ unpackTerceirizado }, agendador, escritorio] = await Promise.all([
     import("./hojeServidor"), import("./financeiroAndar"), import("./kanbanUnpack"),
     import("../api/agendador/route"), import("../api/escritorio/route"),
   ])
@@ -76,7 +76,7 @@ export async function coletarContexto() {
   if (!cfg.apiKey) throw new Error("Sem chave da IA nas Configurações.")
   const kanban = kanbanBruto.map(unpackTerceirizado)
   const contas = (cfg.contas ?? []).filter(c => c.ativa && c.tipo !== "credito" && c.saldo != null)
-  const fin = financeiroDoAndar(kanban, lancamentos, contas.length ? contas.reduce((t, c) => t + (c.saldo ?? 0), 0) : null)
+  const fin = financeiroDoAndar(kanban, semEstornados(lancamentos), contas.length ? contas.reduce((t, c) => t + (c.saldo ?? 0), 0) : null)
   const base = cfg.conhecimentoDiretoria ?? {}
   const dispensadas = await import("./pendenciaDispensada").then(m => m.dispensadasVigentes()).then(l => new Set(l.map(d => d.chave)))
   const entradaDiretoria = {
