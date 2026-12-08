@@ -1,4 +1,4 @@
-// Porta externa, escrita financeira do CFO (lancamento sem editar, conciliacao e categoria) e edição de lançamento só do CTO. Sem DELETE físico.
+// Porta externa, escrita financeira do CFO (lancamento sem editar, conciliacao e categoria) e edição de lançamento do CFO e do CTO. Sem DELETE físico.
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const estado = vi.hoisted(() => ({
@@ -106,8 +106,14 @@ describe("escrita financeira do CFO", () => {
     expect((await pedir({ acao: "lancamento", operacao: "editar", id: "L1", categoria: "luz" })).status).toBe(200)
     expect((await pedir({ acao: "lancamento", operacao: "editar", id: "nada", valor: 5 })).status).toBe(404)
   })
-  it("editar: CFO, CMO, CCO e COO levam 403 sem escrita; sem chave 401", async () => {
-    for (const d of ["cfo", "cmo", "cco", "coo"]) { estado.diretor = d; expect((await pedir({ acao: "lancamento", operacao: "editar", id: "L1", valor: 5 })).status, d).toBe(403) }
+  it("editar: o CFO edita e o registro sai com autor cfo", async () => {
+    estado.diretor = "cfo"
+    const r = await pedir({ acao: "lancamento", operacao: "editar", id: "L1", valor: 77 })
+    expect(r.status).toBe(200)
+    expect((estado.cfg.edicoesLancamento as { autor: string }[]).map(e => e.autor)).toEqual(["cfo"])
+  })
+  it("editar: CMO, CCO e COO levam 403 sem escrita; sem chave 401", async () => {
+    for (const d of ["cmo", "cco", "coo"]) { estado.diretor = d; expect((await pedir({ acao: "lancamento", operacao: "editar", id: "L1", valor: 5 })).status, d).toBe(403) }
     estado.diretor = null
     expect((await pedir({ acao: "lancamento", operacao: "editar", id: "L1", valor: 5 })).status).toBe(401)
     expect(estado.ops).toEqual([]); expect(estado.cfg.edicoesLancamento).toBeUndefined()
@@ -126,9 +132,11 @@ describe("escrita financeira do CFO", () => {
     const ler = (q = "o=financeiro&parte=edicoes") => GET(new NextRequest(`http://x/api/externo?${q}`, { headers: { authorization: "Bearer k" } }))
     for (const d of ["cto", "cmo", "cco", "coo"]) { estado.diretor = d; expect((await ler()).status, d).toBe(403) }
     estado.diretor = "cfo"
+    await pedir({ acao: "lancamento", operacao: "editar", id: "L1", obs: "do cfo" })
     const j = await (await ler()).json()
-    expect(j.total).toBe(2); expect(j.edicoes.map((e: { campo: string }) => e.campo).sort()).toEqual(["categoria", "valor"])
-    expect(j.edicoes[0]).toMatchObject({ autor: "cto", lancamentoId: "L1" }); expect(j.edicoes[0].em).toBeTruthy()
+    expect(j.total).toBe(3); expect(j.edicoes.map((e: { campo: string }) => e.campo).sort()).toEqual(["categoria", "obs", "valor"])
+    expect(new Set(j.edicoes.map((e: { autor: string }) => e.autor))).toEqual(new Set(["cto", "cfo"]))
+    expect(j.edicoes[0]).toMatchObject({ autor: "cfo", lancamentoId: "L1" }); expect(j.edicoes[0].em).toBeTruthy()
     expect((await (await ler("o=financeiro&parte=edicoes&lancamentoId=outro")).json()).total).toBe(0)
   })
   it("desativar e estornar só atualizam (estornadoEm/estornadoPor), nunca deletam", async () => {
@@ -243,9 +251,10 @@ describe("escrita financeira do CFO", () => {
     const s = await ler()
     for (const a of ["acao:'lancamento'", "acao:'conciliacao'", "acao:'categoria'"]) expect(s).toContain(a)
     expect(s).toContain("desvincular tira só o vínculo de um lançamento já estornado")
-    expect(s).not.toContain("operacao:'editar'")   // CFO não vê editar
+    expect(s).toContain("operacao:'editar'")   // CFO volta a ver editar
     estado.diretor = "cmo"
     expect(await ler()).not.toContain("acao:'conciliacao'")
+    expect(await ler()).not.toContain("operacao:'editar'")
     estado.diretor = "cto"
     expect(await ler()).toContain("operacao:'editar'")
   })
