@@ -48,4 +48,41 @@ describe("auditor de dados", () => {
     expect(com.confianca).toBe(100)
     expect(com.ignorados).toBe(1)
   })
+
+  describe("menos falso positivo e a receber fantasma (#362)", () => {
+    const aberto = { status: "pendente" as const, dataPagamento: undefined, dataVencimento: "2026-11-01" }
+    it("estornado não aparece em vencido nem em duplicado", () => {
+      const ls = [lanc({ id: "a", ...aberto, estornadoEm: "2026-11-10" }), lanc({ id: "b", tipo: "despesa", descricao: "X", estornadoEm: "x" }), lanc({ id: "c", tipo: "despesa", descricao: "X" })]
+      const r = auditar({ ...base, cards: [], lancamentos: ls })
+      expect(da(r, "vencido_em_aberto")).toHaveLength(0)
+      expect(da(r, "lancamento_duplicado")).toHaveLength(0)
+    })
+    it("fatias de lotes diferentes não são dobro; do mesmo lote, são", () => {
+      const f = (id: string, loteId: string) => lanc({ id, tipo: "despesa", descricao: "Colagem", valor: 194, loteId, categoria: "x" })
+      expect(da(auditar({ ...base, cards: [], lancamentos: [f("a", "L1"), f("b", "L2")] }), "lancamento_duplicado")).toHaveLength(0)
+      expect(da(auditar({ ...base, cards: [], lancamentos: [f("a", "L1"), f("b", "L1")] }), "lancamento_duplicado")).toHaveLength(1)
+    })
+    it("rateio: fatia irmã sem vínculo com marca não alerta; sem marca alerta", () => {
+      const tx = [{ id: "t", data: "2026-11-02", valor: 450, tipo: "entrada", estado: "vinculada", descricao: "Pix", lancamento_ids: ["den"] }]
+      const den = lanc({ id: "den", valor: 450, cardId: "c1" })
+      const marcado = [den, lanc({ id: "ran", valor: 150, cardId: "c2", obs: "Dividido de den" })]
+      const grupo = [{ ...den, rateioGrupoId: "G" }, { ...lanc({ id: "ran", valor: 150, cardId: "c2" }), rateioGrupoId: "G" }] as unknown as LancamentoFinanceiro[]
+      const sem = [{ ...den, descricao: "Sinal (75%)" }, lanc({ id: "ran", valor: 150, descricao: "Sinal (25%)" })]
+      // o Pix de 600 está ligado só ao DEN de 450
+      const t600 = [{ ...tx[0], valor: 600 }]
+      expect(da(auditar({ ...base, cards: [], lancamentos: marcado, transacoes: t600 }), "banco_vinculo_quebrado")).toHaveLength(0)
+      expect(da(auditar({ ...base, cards: [], lancamentos: grupo, transacoes: t600 }), "banco_vinculo_quebrado")).toHaveLength(0)
+      expect(da(auditar({ ...base, cards: [], lancamentos: sem, transacoes: t600 }), "banco_vinculo_quebrado")).toHaveLength(1)
+    })
+    it("a receber maior que o saldo e a receber de pedido perdido (inclusive só por lote)", () => {
+      const c = card({ id: "c1", preco: 1000 })
+      const r1 = auditar({ ...base, cards: [c], lancamentos: [lanc({ id: "p", cardId: "c1", valor: 600 }), lanc({ id: "a", cardId: "c1", valor: 900, ...aberto })] })
+      expect(da(r1, "receber_maior_que_saldo")).toHaveLength(1)
+      const r2 = auditar({ ...base, cards: [c], lancamentos: [lanc({ id: "p", cardId: "c1", valor: 600 }), lanc({ id: "a", cardId: "c1", valor: 400, ...aberto })] })
+      expect(da(r2, "receber_maior_que_saldo")).toHaveLength(0)
+      const perdido = card({ id: "c9", numero: "BEN-001", coluna: 10, loteId: "L9" })
+      const r3 = auditar({ ...base, cards: [perdido], lancamentos: [lanc({ id: "s", valor: 300, loteId: "L9", ...aberto })] })
+      expect(da(r3, "receber_de_pedido_perdido")).toHaveLength(1)
+    })
+  })
 })

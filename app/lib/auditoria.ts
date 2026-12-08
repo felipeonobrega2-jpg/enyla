@@ -87,6 +87,8 @@ export function auditar(a: {
 
   // ── Financeiro ───────────────────────────────────────────────────────────
   const recentes = a.lancamentos.filter(l => dentro(l.dataPagamento ?? l.dataVencimento, desde))
+  // Estornado (desativado) fica no livro, mas não conta: fora do vencido e do duplicado
+  const recentesVivos = recentes.filter(l => !l.estornadoEm)
   regra("lancamento_orfao", "Lançamento ligado a pedido que não existe", "financeiro", "media",
     "O lançamento aponta para um pedido apagado. O dinheiro fica fora do pedido certo.",
     a.lancamentos.filter(l => l.cardId && !cardPorId.has(l.cardId)).map(l => ({
@@ -107,13 +109,13 @@ export function auditar(a: {
   regra("vencido_em_aberto", "Vencido e ainda em aberto", "financeiro", "media",
     "Venceu há mais de 3 dias e continua em aberto: ou foi pago e não deu baixa, ou está atrasado de verdade. Os dois mudam o caixa.",
     // Conta corrente com fornecedor (Jerograf, forma "conta") não tem vencimento: é saldo devedor pago aos poucos
-    recentes.filter(l => l.status !== "pago" && l.formaPagamento !== "conta" && l.categoria !== "pix_link" && l.categoria !== "sobra" && l.dataVencimento && venceuHa(l) > 3).map(l => ({
+    recentesVivos.filter(l => l.status !== "pago" && l.formaPagamento !== "conta" && l.categoria !== "pix_link" && l.categoria !== "sobra" && l.dataVencimento && venceuHa(l) > 3).map(l => ({
       id: `vencido_em_aberto:${l.id}:${l.dataVencimento}`, regra: "vencido_em_aberto", titulo: l.descricao || (l.nomeCliente ?? "Lançamento"),
       detalhe: `${l.tipo === "receita" ? "A receber" : "A pagar"} ${brl(l.valor)} · venceu ${dataBR(l.dataVencimento)} (${venceuHa(l)} dias)`, valor: l.valor, ref: { lancamentoId: l.id, cardId: l.cardId }, data: l.dataVencimento,
     })))
-  const chaveDup = (l: LancamentoFinanceiro) => [l.tipo, Math.round(l.valor * 100), (l.dataPagamento ?? l.dataVencimento ?? "").slice(0, 10), norm(l.descricao ?? ""), l.cardId ?? ""].join("|")
+  const chaveDup = (l: LancamentoFinanceiro) => [l.tipo, Math.round(l.valor * 100), (l.dataPagamento ?? l.dataVencimento ?? "").slice(0, 10), norm(l.descricao ?? ""), l.cardId ?? "", l.loteId ?? l.loteNumero ?? ""].join("|")
   const grupos = new Map<string, LancamentoFinanceiro[]>()
-  for (const l of recentes) if (ok(l.valor) && l.valor > 0) grupos.set(chaveDup(l), [...(grupos.get(chaveDup(l)) ?? []), l])
+  for (const l of recentesVivos) if (ok(l.valor) && l.valor > 0) grupos.set(chaveDup(l), [...(grupos.get(chaveDup(l)) ?? []), l])
   // Cada um com o seu próprio movimento no banco = foram duas compras de verdade (dois pedágios no mesmo dia)
   const txDoLanc = new Map<string, string>()
   for (const t of a.transacoes) for (const id of t.lancamento_ids ?? []) if ((t.lancamento_ids?.length ?? 0) === 1) txDoLanc.set(id, t.id)
@@ -124,6 +126,32 @@ export function auditar(a: {
       id: `lancamento_duplicado:${g.map(l => l.id).sort().join(",")}`, regra: "lancamento_duplicado", titulo: g[0].descricao || "Lançamento",
       detalhe: `${g.length}× ${brl(g[0].valor)} em ${dataBR(g[0].dataPagamento ?? g[0].dataVencimento)}`, valor: g[0].valor * (g.length - 1), ref: { lancamentoId: g[1].id, cardId: g[0].cardId }, data: g[0].dataPagamento ?? g[0].dataVencimento,
     })))
+  // ── A receber fantasma ───────────────────────────────────────────────────
+  const vivasReceita = a.lancamentos.filter(l => l.tipo === "receita" && !l.estornadoEm && l.formaPagamento !== "conta" && ok(l.valor))
+  const abertas = (l: LancamentoFinanceiro) => l.status !== "pago" && l.categoria !== "pix_link"
+  const doPedido = (c: KanbanCard) => vivasReceita.filter(l => l.cardId === c.id || (!l.cardId && (
+    (!!c.loteId && l.loteId === c.loteId) || (!!c.loteNumero && l.loteNumero === c.loteNumero) || (!!c.numero && l.cardNumero === c.numero))))
+  regra("receber_maior_que_saldo", "A receber maior que o saldo do pedido", "financeiro", "media",
+    "O que está em aberto para receber é maior que o saldo do pedido (valor + sobras − recebido). Provável cobrança em dobro ou que já foi paga por fora.",
+    a.cards.filter(c => c.coluna !== COL_PERDIDO && ok(c.preco) && c.preco > 0).flatMap(c => {
+      const ls = doPedido(c)
+      const emAberto = ls.filter(abertas).reduce((t, l) => t + l.valor, 0)
+      if (emAberto <= 0) return []
+      const sobras = ls.filter(l => l.categoria === "sobra").reduce((t, l) => t + l.valor, 0)
+      const recebido = ls.filter(l => l.status === "pago").reduce((t, l) => t + l.valor, 0)
+      const saldo = Math.max(0, c.preco + sobras - recebido)
+      if (emAberto - saldo <= tolerancia(c.preco)) return []
+      return [{ id: `receber_maior_que_saldo:${c.id}:${Math.round(emAberto)}`, regra: "receber_maior_que_saldo", titulo: nomeCard(c),
+        detalhe: `A receber ${brl(emAberto)} · saldo do pedido ${brl(saldo)} (valor ${brl(c.preco)} + sobras ${brl(sobras)} − recebido ${brl(recebido)})`, valor: emAberto - saldo, ref: { cardId: c.id, cardNumero: c.numero }, data: c.dataFechamento ?? c.data }]
+    }))
+  regra("receber_de_pedido_perdido", "A receber de pedido perdido", "financeiro", "alta",
+    "Há dinheiro a receber em aberto de um pedido perdido ou cancelado (inclui lançamento ligado só pelo lote ou número). Ou o pedido não foi perdido, ou a cobrança é fantasma.",
+    a.cards.filter(c => c.coluna === COL_PERDIDO).flatMap(c => {
+      const ab = doPedido(c).filter(abertas)
+      const total = ab.reduce((t, l) => t + l.valor, 0)
+      return total > 0 ? [{ id: `receber_de_pedido_perdido:${c.id}:${Math.round(total)}`, regra: "receber_de_pedido_perdido", titulo: nomeCard(c),
+        detalhe: `${brl(total)} a receber em pedido perdido (${ab.length} lançamento${ab.length > 1 ? "s" : ""})`, valor: total, ref: { cardId: c.id, cardNumero: c.numero, lancamentoId: ab[0].id }, data: c.data }] : []
+    }))
   regra("despesa_sem_categoria", "Despesa sem categoria", "financeiro", "baixa",
     "Sem categoria, a despesa não aparece no lugar certo do DRE e dos gastos.",
     recentes.filter(l => l.tipo === "despesa" && !l.categoria).map(l => ({
@@ -144,6 +172,15 @@ export function auditar(a: {
   const unir = (x: string, y: string) => { if (!pai.has(x)) pai.set(x, x); if (!pai.has(y)) pai.set(y, y); const a1 = raiz(x), b1 = raiz(y); if (a1 !== b1) pai.set(a1, b1) }
   const ligadas = a.transacoes.filter(t => (t.estado === "vinculada" || t.estado === "criada") && (t.lancamento_ids?.length ?? 0) > 0)
   for (const t of ligadas) { pai.set(`t:${t.id}`, pai.get(`t:${t.id}`) ?? `t:${t.id}`); for (const id of t.lancamento_ids ?? []) unir(`t:${t.id}`, `l:${id}`) }
+  // Fatia irmã de rateio (DEN-002/RAN-006): só vale com marca explícita (mesmo rateioGrupoId ou "dividido de <id>" no obs)
+  // e sem ligação com nenhum movimento do banco. Sem marca, o alerta fica.
+  const ligadoAoBanco = new Set(a.transacoes.flatMap(t => t.lancamento_ids ?? []))
+  const grupoRateio = (l: LancamentoFinanceiro) => (l as LancamentoFinanceiro & { rateioGrupoId?: string | null }).rateioGrupoId ?? null
+  const divididoDe = (l: LancamentoFinanceiro) => /dividid[oa]\s+de\s+([\w-]+)/i.exec(l.obs ?? "")?.[1] ?? null
+  const irmas = (x: LancamentoFinanceiro, y: LancamentoFinanceiro) =>
+    (!!grupoRateio(x) && grupoRateio(x) === grupoRateio(y)) || divididoDe(x) === y.id || divididoDe(y) === x.id
+  const fatiaIrmaDaDiferenca = (membros: LancamentoFinanceiro[], dif: number) =>
+    a.lancamentos.some(o => !o.estornadoEm && !ligadoAoBanco.has(o.id) && o.formaPagamento !== "conta" && Math.abs(o.valor - dif) <= 1 && membros.some(m => irmas(m, o)))
   const grupoBanco = new Map<string, { txs: TxAuditoria[]; lancIds: Set<string> }>()
   for (const t of ligadas) {
     const g = grupoBanco.get(raiz(`t:${t.id}`)) ?? { txs: [], lancIds: new Set<string>() }
@@ -162,6 +199,7 @@ export function auditar(a: {
       const lanc = ls.filter(l => l!.formaPagamento !== "conta").reduce((s, l) => s + (l!.tipo === "receita" ? 1 : -1) * l!.valor, 0)
       if (Math.abs(Math.abs(banco) - Math.abs(lanc)) <= 1) return []
       const dif = Math.abs(Math.abs(banco) - Math.abs(lanc))
+      if (fatiaIrmaDaDiferenca(ls as LancamentoFinanceiro[], dif)) return []
       return [{ id: `banco_vinculo_quebrado:${g.txs.map(t => t.id).sort().join(",")}:${Math.round(lanc)}`, regra: "banco_vinculo_quebrado", titulo,
         detalhe: `Banco ${brl(Math.abs(banco))}${g.txs.length > 1 ? ` (${g.txs.length} movimentos)` : ""} · lançado ${brl(Math.abs(lanc))} · diferença ${brl(dif)}`, valor: dif, ref: { txId: t0.id, lancamentoId: ls[0]?.id }, data: t0.data }]
     }))
