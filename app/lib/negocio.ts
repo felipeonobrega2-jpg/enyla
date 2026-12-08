@@ -20,6 +20,7 @@
  *   Pipeline / produção → foto do momento (sem período)
  */
 
+import { ehLinkPix, valoresPendentesContaveis } from "./receberTeto"
 import { lancamentoEntradaNaoReceita } from "./financeiro"
 import { estaSegurado, type MapaSegurados } from "./pedidoSegurado"
 import { resultadoDaRodada, type Rodada } from "./rateioRodada"
@@ -164,7 +165,7 @@ export type PedidoRodada = {
 
 // Link Pix que venceu sem pagamento: era só um meio de cobrança, não conta como dívida
 export const pixExpirado = (l: LancamentoFinanceiro, hojeIso: string) =>
-  l.categoria === "pix_link" && l.status !== "pago" && l.dataVencimento < hojeIso
+  ehLinkPix(l) && l.status !== "pago" && l.dataVencimento < hojeIso
 
 export function montarPedidos(kanban: KanbanCard[], lancamentos: LancamentoFinanceiro[], rodadas?: Rodada[]): Pedido[] {
   const ganhos = kanban.filter(isGanho)
@@ -324,14 +325,17 @@ export type Caixa = { recebido: number; aReceber: number; vencido: number }
  *  não é dinheiro entrando nem saindo do caixa, e o ajuste a favor nunca é venda. */
 export const naContaDoFornecedor = (l: Pick<LancamentoFinanceiro, "formaPagamento">) => l.formaPagamento === "conta"
 
-export function caixaDoPeriodo(lancamentos: LancamentoFinanceiro[], p: Periodo, hoje = new Date(), entradasNaoReceita?: ReadonlySet<string>): Caixa {
+export function caixaDoPeriodo(lancamentos: LancamentoFinanceiro[], p: Periodo, hoje = new Date(), entradasNaoReceita?: ReadonlySet<string>, pedidos?: Pedido[]): Caixa {
   // "Recebido" é receita: aporte (entrada-nao-receita) entrou no caixa, mas não entra aqui
   const rec = lancamentos.filter(l => l.tipo === "receita" && !naContaDoFornecedor(l) && !lancamentoEntradaNaoReceita(l, entradasNaoReceita))
   const pendentes = rec.filter(l => l.status !== "pago")
+  // Com os pedidos, o a receber de cada um nunca passa do saldo (#361); link Pix vencido não é dívida
+  const teto = pedidos ? valoresPendentesContaveis(pedidos, hoje.toLocaleDateString("sv-SE")) : undefined
+  const valor = (l: LancamentoFinanceiro) => teto?.get(l.id) ?? (teto && ehLinkPix(l) && l.dataVencimento < hoje.toLocaleDateString("sv-SE") ? 0 : l.valor)
   return {
     recebido: rec.filter(l => l.status === "pago" && noPeriodo(l.dataPagamento ?? l.dataVencimento, p)).reduce((s, l) => s + l.valor, 0),
-    aReceber: pendentes.reduce((s, l) => s + l.valor, 0),
-    vencido:  pendentes.filter(l => diasAte(l.dataVencimento, hoje) < 0).reduce((s, l) => s + l.valor, 0),
+    aReceber: pendentes.reduce((s, l) => s + valor(l), 0),
+    vencido:  pendentes.filter(l => diasAte(l.dataVencimento, hoje) < 0).reduce((s, l) => s + valor(l), 0),
   }
 }
 
@@ -357,7 +361,7 @@ export function recebiveis(pedidos: Pedido[], lancamentos: LancamentoFinanceiro[
   const comSaldo = pedidos.filter(p => p.aReceber > 0.5)
   const ligados = new Set(pedidos.flatMap(p => p.receitas.map(l => l.id)))
   const quitados = pedidos.filter(p => p.aReceber <= 0.5)
-    .flatMap(p => p.receitas.filter(l => l.status !== "pago" && !p.sobrasQuitadas.includes(l.id) && !pixExpirado(l, hojeIso)))
+    .flatMap(p => p.receitas.filter(l => l.status !== "pago" && !p.sobrasQuitadas.includes(l.id) && !pixExpirado(l, hojeIso) && !ehLinkPix(l)))
   const soltos = lancamentos.filter(l => l.tipo === "receita" && l.status !== "pago" && !ligados.has(l.id) && l.formaPagamento !== "conta" && !pixExpirado(l, hojeIso))
   const soma = (f: (p: Pedido) => number) => comSaldo.reduce((s, p) => s + f(p), 0)
   return {

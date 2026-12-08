@@ -124,7 +124,7 @@ export function RelatoriosView({ kanban, lancamentos, clientes, onAbrirCliente, 
 
   const medir = (p: Periodo) => {
     const v = vendasDoPeriodo(pedidos, lancamentos, p)
-    const cx = caixaDoPeriodo(lancamentos, p, hoje)
+    const cx = caixaDoPeriodo(lancamentos, p, hoje, undefined, pedidos)
     const desp = lancamentos.filter(l => l.tipo === "despesa" && l.status === "pago" && l.formaPagamento !== "conta" && noPeriodo(l.dataPagamento ?? l.dataVencimento, p)).reduce((s, l) => s + l.valor, 0)
     const conv = conversao(orcamentosDoPeriodo(kanban, p))
     const mg = margemContribuicao(v.pedidos)

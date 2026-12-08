@@ -7,6 +7,7 @@
 
 import { LancamentoFinanceiro, KanbanCard, NegocioParceiro, COL_FECHADO, COL_PERDIDO, COL_HOT } from "../types"
 import { montarPedidos, pixExpirado } from "./negocio"
+import { ehLinkPix, valorContavel } from "./receberTeto"
 
 export const hoje = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" })   // dia em São Paulo (UTC virava amanhã depois das 21h)
 
@@ -14,7 +15,7 @@ export const hoje = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Am
 // aquele link específico — deixa de contar como receita pendente (só conta de
 // novo se a gráfica reemitir).
 export function pixVencido(l: LancamentoFinanceiro): boolean {
-  return l.categoria === "pix_link" && l.status !== "pago" && l.dataVencimento < hoje()
+  return ehLinkPix(l) && l.status !== "pago" && l.dataVencimento < hoje()
 }
 
 // Categoria neutra (Ajuste neutro, Transferência entre contas próprias): existe nos dois lados, mas não é receita,
@@ -61,6 +62,11 @@ export function isSobra(l: LancamentoFinanceiro): boolean {
 // exclui sobras (troco/excedente) e PIX vencidos.
 export function isReceitaPendenteValida(l: LancamentoFinanceiro): boolean {
   return l.tipo === "receita" && l.status !== "pago" && !isSobra(l) && !pixVencido(l)
+}
+
+/** Mesma regra, com o teto do pedido (valoresPendentesContaveis): pendente que passa do saldo não conta. */
+export function isReceitaPendenteDentroDoTeto(l: LancamentoFinanceiro, teto?: ReadonlyMap<string, number>): boolean {
+  return isReceitaPendenteValida(l) && valorContavel(l, teto) > 0.5
 }
 
 export function isAtrasada(l: LancamentoFinanceiro): boolean {

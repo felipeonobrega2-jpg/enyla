@@ -4,6 +4,7 @@
 // enviadoEm/recebidoEm são datas reais; prazoPrevisto é sempre previsão (nunca confirmação do fornecedor).
 // Auditoria: AppConfig.registrosMovimentoExterno (chave JSON nova, aditiva) com quem, quando (Brasília) e o payload.
 import { mudarConfig } from "./configAtomica"
+import { supabase } from "./supabase"
 import { somarDiasUteis } from "./diasUteis"
 import { brasilia } from "./lancarDespesaExterno"
 import { PRODUCAO_PADRAO, SERVICOS, type ConfigProducao, type EtapaPedido, type MovimentoFornecedor, type Servico } from "./producao"
@@ -30,6 +31,21 @@ function doPedido(m: MovimentoFornecedor, pedidoKey: string, lote: string) {
   return !!lote && (m.pedidoKey === lote || m.pedidoKey === `lote-${lote}` || m.pedidoLabel.split(/\s+/).includes(lote) || m.pedidoLabel.startsWith(`${lote} `) || m.pedidoLabel === lote)
 }
 
+// Lote.numero -> chave real da tela ("lote-<id>") e rótulo "<NUMERO> · <cliente>". Só leitura.
+async function resolverLote(numero: string): Promise<{ chave: string; rotulo: string } | null> {
+  const { data } = await supabase.from("Lote").select("id, numero, nomeCliente").eq("numero", numero)
+  const l = (data as { id: string; numero: string; nomeCliente?: string | null }[] | null)?.[0]
+  if (!l) return null
+  return { chave: `lote-${l.id}`, rotulo: l.nomeCliente ? `${l.numero} · ${l.nomeCliente}` : l.numero }
+}
+// pedidoKey informado direto: precisa existir um lote ("lote-<id>") ou card ("card-<id>") com essa chave.
+async function chaveExiste(chave: string): Promise<boolean> {
+  const m = /^(lote|card)-(.+)$/.exec(chave)
+  if (!m) return false
+  const { data } = await supabase.from(m[1] === "lote" ? "Lote" : "KanbanCard").select("id").eq("id", m[2])
+  return Array.isArray(data) && data.length > 0
+}
+
 export async function registrarMovimentoExterno(diretor: string, b: Record<string, unknown>): Promise<ResultadoMovimento> {
   const operacao = b.operacao
   if (operacao !== "receber" && operacao !== "enviar") return { ok: false, status: 400, erro: "operacao: 'receber' ou 'enviar'." }
@@ -42,6 +58,7 @@ export async function registrarMovimentoExterno(diretor: string, b: Record<strin
     if (!dataValida(recebidoEm)) return { ok: false, status: 400, erro: "recebidoEm: data real AAAA-MM-DD obrigatória." }
     if (recebidoEm > hojeBr()) return { ok: false, status: 400, erro: "recebidoEm: não pode ser data futura (é a data real do recebimento)." }
     if (!id && !((pedidoKey || lote) && etapa)) return { ok: false, status: 400, erro: "id do movimento, ou loteNumero/pedidoKey + etapa." }
+    const res = !id && !pedidoKey && lote ? await resolverLote(lote) : null
     let erro: ResultadoMovimento | null = null
     let achado: MovimentoFornecedor | null = null
     let registro: RegistroMovimento | null = null
@@ -50,7 +67,7 @@ export async function registrarMovimentoExterno(diretor: string, b: Record<strin
     await mudarConfig<{ producao?: ConfigProducao; registrosMovimentoExterno?: RegistroMovimento[] }>(cfg => {
       erro = null; achado = null; registro = null; igual = false
       const movs = cfg.producao?.movimentos ?? []
-      const cand = id ? movs.filter(m => m.id === id) : movs.filter(m => doPedido(m, pedidoKey, lote) && m.etapa === etapa)
+      const cand = id ? movs.filter(m => m.id === id) : movs.filter(m => (res ? m.pedidoKey === res.chave || doPedido(m, pedidoKey, lote) : doPedido(m, pedidoKey, lote)) && m.etapa === etapa)
       if (!cand.length) { erro = { ok: false, status: 404, erro: id ? `Movimento ${id} não encontrado.` : "Movimento não encontrado para esse pedido e etapa." }; return null }
       const abertos = cand.filter(m => !m.recebidoEm)
       const m = abertos[0] ?? cand.filter(x => x.recebidoEm === recebidoEm)[0] ?? cand[cand.length - 1]
@@ -86,6 +103,14 @@ export async function registrarMovimentoExterno(diretor: string, b: Record<strin
   if (prazoInformado && !dataValida(prazoInformado)) return { ok: false, status: 400, erro: "prazoPrevisto: data prevista AAAA-MM-DD (opcional)." }
   if (prazoInformado && prazoInformado < enviadoEm) return { ok: false, status: 400, erro: "prazoPrevisto: anterior ao envio." }
 
+  let chave = pedidoKey, rotuloLote = ""
+  if (pedidoKey) {
+    if (!(await chaveExiste(pedidoKey))) return { ok: false, status: 404, erro: `Nenhum lote ou card com a chave ${pedidoKey}; nada foi gravado.` }
+  } else {
+    const res = await resolverLote(lote)
+    if (!res) return { ok: false, status: 404, erro: `Lote ${lote} não encontrado; nada foi gravado.` }
+    chave = res.chave; rotuloLote = res.rotulo
+  }
   let erro: ResultadoMovimento | null = null
   let criado: MovimentoFornecedor | null = null
   let registro: RegistroMovimento | null = null
@@ -97,13 +122,12 @@ export async function registrarMovimentoExterno(diretor: string, b: Record<strin
     const forn = (prod?.fornecedores ?? PRODUCAO_PADRAO.fornecedores).find(f => f.id === fornecedorId && f.ativo)
     if (!forn) { erro = { ok: false, status: 404, erro: `Fornecedor ${fornecedorId} não encontrado ou inativo em AppConfig.producao.fornecedores.` }; return null }
     const movs = prod?.movimentos ?? []
-    const chave = pedidoKey || (lote.startsWith("lote-") ? lote : `lote-${lote}`)
     const aberto = movs.find(m => !m.recebidoEm && m.etapa === etapa && (m.pedidoKey === chave || doPedido(m, pedidoKey, lote)))
     if (aberto) { erro = { ok: false, status: 409, erro: `Já existe movimento aberto da etapa ${etapa} nesse pedido (${aberto.id}); nada foi gravado.` }; return null }
     const prazoPrevisto = prazoInformado || (forn.prazoDias ? somarDiasUteis(enviadoEm, forn.prazoDias) : undefined)
     cadastral = !prazoInformado && !!prazoPrevisto
     const idNovo = `ext-${chave}-${etapa}-${enviadoEm}`
-    const rotulo = texto(b.pedidoLabel) || (lote ? `Lote ${lote}` : chave)
+    const rotulo = texto(b.pedidoLabel) || rotuloLote || chave
     criado = { id: idNovo, pedidoKey: chave, pedidoLabel: rotulo.slice(0, 120), fornecedorId, etapa, servicos: servicos as Servico[], enviadoEm, ...(prazoPrevisto ? { prazoPrevisto } : {}) }
     registro = { autor: diretor, em: brasilia(agora), emIso: agora.toISOString(), operacao: "enviar", movimentoId: idNovo, pedidoKey: chave, ...(lote ? { loteNumero: lote } : {}), etapa, enviadoEm, ...(prazoPrevisto ? { prazoPrevisto } : {}) }
     return { producao: { ...prod, movimentos: [...movs, criado] }, registrosMovimentoExterno: [...(cfg.registrosMovimentoExterno ?? []), registro] }

@@ -283,7 +283,7 @@ function Inicio({ saudacao, hoje, periodo, nomePeriodo, pedidos, lancamentos, co
   const [verTodas, setVerTodas] = useState(false)
   const [enviando, setEnviando] = useState<{ envio: Envio; link?: string } | null>(null)
   const vendas = vendasDoPeriodo(pedidos, lancamentos, periodo)
-  const caixa = caixaDoPeriodo(lancamentos, periodo, hoje)
+  const caixa = caixaDoPeriodo(lancamentos, periodo, hoje, undefined, pedidos)
   const margem = margemContribuicao(vendas.pedidos)
 
   // Meta do mês: mesma conta do Painel
