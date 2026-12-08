@@ -8,6 +8,7 @@
 
 import { lerConfigLinha } from "../../lib/configAtomica"
 import { supabase } from "@/app/lib/supabase"
+import { lerTodosLancamentos } from "@/app/lib/lancamentosServidor"
 import { SITE_CARTUXO, DOMINIO_CARTUXO } from "./site"
 import type { Recuperacao } from "./recuperacao"
 import type { Acompanhamento } from "./acompanhamento"
@@ -304,8 +305,11 @@ export async function referenciasENYLA(): Promise<{ referencias: Referencia[]; a
 
   // 2) O que foi pago: despesas por lote ÷ folhas do lote (lotes de 3.000 caixas ou mais, com medida conhecida)
   const desde = new Date(Date.now() - 180 * 86_400_000).toISOString().slice(0, 10)
-  const [{ data: ls }, { data: cs }] = await Promise.all([
-    supabase.from("LancamentoFinanceiro").select("descricao, valor, categoria, subcategoria, loteNumero").eq("tipo", "despesa").not("loteNumero", "is", null).gte("dataVencimento", desde),
+  const [ls, { data: cs }] = await Promise.all([
+    lerTodosLancamentos<{ descricao: string | null; valor: number; categoria: string | null; subcategoria: string | null; loteNumero: string }>({
+      colunas: "descricao, valor, categoria, subcategoria, loteNumero",
+      filtros: q => q.eq("tipo", "despesa").not("loteNumero", "is", null).gte("dataVencimento", desde),
+    }),
     supabase.from("KanbanCard").select("loteNumero, dimensoes, quantidade").not("loteNumero", "is", null),
   ])
   const lotes = new Map<string, { qtd: number; folhas: number; ok: boolean }>()
@@ -330,7 +334,7 @@ export async function referenciasENYLA(): Promise<{ referencias: Referencia[]; a
     return null
   }
   const porLote = new Map<string, Record<string, number>>()
-  for (const l of (ls ?? []) as { descricao: string | null; valor: number; categoria: string | null; subcategoria: string | null; loteNumero: string }[]) {
+  for (const l of ls) {
     const k = cat(l); if (!k) continue
     const o = porLote.get(l.loteNumero) ?? {}
     o[k] = (o[k] ?? 0) + Number(l.valor)

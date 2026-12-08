@@ -3,8 +3,8 @@
 // Puro: o servidor junta os sinais.
 
 export type Sinais = {
-  env: { asaas: boolean; pluggy: boolean; lalamoveProducao: boolean; cronSecret: boolean }
-  pluggyItens: number
+  env: { asaas: boolean; lalamoveProducao: boolean; cronSecret: boolean }
+  bancosConectados: number   // bancos não históricos, Pluggy + Openi (com as chaves na Vercel)
   metaSaldo: number | null; metaDiasRestantes: number | null
   metaTokenExpira: string | null; metaTokenTipo: string | null
   iaRecargaEm: string | null; iaDiasRestantes: number | null
@@ -38,8 +38,8 @@ export function pendencias(s: Sinais, agora = Date.now()): Pendencia[] {
       porque: "Hoje A4 acima de 100 cota pela tabela A3 (mais cara, para não cobrar menos) e A3 de 100 a 300 não tem preço: o lead fica com você.", como: "Pedir a tabela ao Leandro e me mandar aqui.", feito: m("precos-villa"), manual: true },
     { id: "asaas", grupo: "Integrações", titulo: "Conta Asaas (cobrança automática)", nivel: "quando der",
       porque: "Com o Asaas, o Pix do sinal confirma na hora (webhook) em vez de esperar o extrato, e dá para cobrar cartão e boleto.", como: "Abrir a conta PJ no Asaas, gerar a chave da API e colar na Vercel como ASAAS_API_KEY (eu ligo o resto).", feito: s.env.asaas, manual: false },
-    { id: "pluggy", grupo: "Integrações", titulo: "Banco conectado (Pluggy)", nivel: "importante",
-      porque: "É pelo extrato que o sinal e o restante do digital são confirmados sozinhos.", como: "Financeiro → Banco → colar o Item ID do Meu Pluggy.", feito: s.env.pluggy && s.pluggyItens > 0, manual: false, onde: "financeiro" },
+    { id: "pluggy", grupo: "Integrações", titulo: "Banco conectado", nivel: "importante",
+      porque: "É pelo extrato que o sinal e o restante do digital são confirmados sozinhos.", como: "Openi: OPENI_API_KEY e OPENI_CONTAS na Vercel. Pluggy: Financeiro → Banco → colar o Item ID do Meu Pluggy.", feito: s.bancosConectados > 0, manual: false, onde: "financeiro" },
     { id: "lalamove", grupo: "Integrações", titulo: "Lalamove em produção", nivel: "quando der",
       porque: "A página Entregas ainda chama motorista no sandbox (de teste).", como: "Na Vercel: LALAMOVE_AMBIENTE=producao com as chaves de produção do Partner.", feito: s.env.lalamoveProducao, manual: false, onde: "entregas" },
     { id: "cron", grupo: "Integrações", titulo: "CRON_SECRET na Vercel", nivel: "quando der",

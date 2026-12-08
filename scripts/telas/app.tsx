@@ -1,4 +1,5 @@
 import { PainelView } from "../../app/components/PainelView"
+import { CalendarioView } from "../../app/components/CalendarioView"
 import { CondicaoPagamentoCampo } from "../../app/components/CondicaoPagamentoCampo"
 import { Esqueleto } from "../../app/components/ds"
 import { FornecedoresView } from "../../app/components/FornecedoresView"
@@ -35,6 +36,8 @@ import { EnviarWhatsapp } from "@/app/components/EnviarWhatsapp"
 import { PainelToken } from "@/app/components/MetaAdsView"
 import { FilaMensagens } from "@/app/components/FilaMensagens"
 import { EntregasView } from "@/app/components/EntregasView"
+import FormaBubble from "@/app/components/FormaBubble"
+import { TarefasBubble } from "@/app/components/TarefasBubble"
 import { AvisoWhatsapp } from "@/app/components/AvisoWhatsapp"
 import { PedidosUnificadoView } from "@/app/components/PedidosUnificadoView"
 import AgenteLeadsCard from "@/app/components/AgenteLeadsCard"
@@ -120,6 +123,28 @@ window.fetch = async (url: RequestInfo | URL, o?: RequestInit) => {
     { id: "2", atalho: "/pix", quando_usar: "Cobrar sinal", corpo: "Oi {{nome}}! Segue sua página com o Pix: {{pagina_cliente}}", ativa: true, ordem: 2 },
     { id: "3", atalho: "/m4", quando_usar: "Lead frio", corpo: "Olá {{nome}}! Passando pra saber se ainda tem interesse nas embalagens.", ativa: false, ordem: 4 },
   ]))
+  if (u.startsWith("/api/todoist")) {
+    if (tela.includes("ligar")) return new Response(JSON.stringify({ ligado: false, tarefas: [] }))
+    if (o?.method === "POST") return new Response(JSON.stringify({ ok: true, tarefa: { id: "n1", texto: "Nova", prioridade: 1, url: "#" } }))
+    const d = (n: number) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toLocaleDateString("sv-SE") }
+    return new Response(JSON.stringify({ ligado: true, tarefas: [
+      { id: "t1", texto: "Cobrar sinal da Perfumaria Modelo", data: d(-1), prioridade: 4, url: "#" },
+      { id: "t2", texto: "Ligar pro Maurício sobre a reposição", data: d(0), hora: "10:00", prioridade: 3, url: "#" },
+      { id: "t3", texto: "Revisar preço da laminação na Jacuna", data: d(0), prioridade: 1, url: "#" },
+      { id: "t4", texto: "Conferir fechamento do mês", data: d(2), prioridade: 2, repete: true, url: "#" },
+      { id: "t5", texto: "Pensar em kit de amostras para clientes novos", prioridade: 1, url: "#" },
+    ] }))
+  }
+  if (u.startsWith("/api/calendario/link")) return new Response(JSON.stringify(o?.method === "POST" ? { ativo: true, url: "https://app.enyla.com.br/api/calendario/ics?k=Xy7kP2mQ9vL4tR8wZ1nB5cD3fG6hJ0sA" } : { ativo: false }))
+  if (u.startsWith("/api/calendario/google?situacao")) return new Response(JSON.stringify({ ligado: false }))
+  if (u.startsWith("/api/calendario/google")) {
+    const d = (n: number) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toLocaleDateString("sv-SE") }
+    return new Response(JSON.stringify({ ligado: true, eventos: [
+      { id: "g1", data: d(1), hora: "10:00", tipo: "google", titulo: "Reunião com a Jerograf", detalhe: "Barueri" },
+      { id: "g2", data: d(2), hora: "15:30", tipo: "google", titulo: "Visita Perfumaria Modelo" },
+      { id: "g3", data: d(4), tipo: "google", titulo: "Aniversário da Ana" },
+    ] }))
+  }
   if (u.startsWith("/api/whatsapp/conversas?q=")) return new Response(JSON.stringify([
     { jid: "99@s.whatsapp.net", nome: "Allison Pessoa - Similares", ultima_msg: "[audio]", ultima_at: new Date(Date.now() - 40 * 86_400_000).toISOString(), nao_lidas: 0, foto_url: null, ultima_recebida_at: new Date(Date.now() - 40 * 86_400_000).toISOString(), ultima_enviada_at: null, etiquetas: ["MQL"], status_lead: "mql", fechada_em: null },
   ]))
@@ -137,7 +162,7 @@ window.fetch = async (url: RequestInfo | URL, o?: RequestInit) => {
     ]))
   }
   if (u.startsWith("/api/pendencias")) {
-    return new Response(JSON.stringify({ pendencias: pendencias({ env: { asaas: false, pluggy: true, lalamoveProducao: false, cronSecret: false }, pluggyItens: 1, metaSaldo: 0.49, metaDiasRestantes: 0, metaTokenExpira: "2026-12-31T00:00:00Z", metaTokenTipo: "usuario", iaRecargaEm: new Date().toISOString(), iaDiasRestantes: 11, designer: false, villa: false, videos: 0, feitos: {} }) }))
+    return new Response(JSON.stringify({ pendencias: pendencias({ env: { asaas: false, lalamoveProducao: false, cronSecret: false }, bancosConectados: 1, metaSaldo: 0.49, metaDiasRestantes: 0, metaTokenExpira: "2026-12-31T00:00:00Z", metaTokenTipo: "usuario", iaRecargaEm: new Date().toISOString(), iaDiasRestantes: 11, designer: false, villa: false, videos: 0, feitos: {} }) }))
   }
   if (u.startsWith("/api/midia")) return new Response(JSON.stringify({ midia: [
     { id: "m1", url: "#", mime: "video/mp4", nome: "v1.mp4", descricao: "Caixa rígida preta sendo montada", tipo: "video", em: "2026-11-07", usos: 4, ativo: true },
@@ -745,6 +770,7 @@ function Telas() {
         enderecosClientes: { "ana cosmeticos": { texto: "Avenida Paulista, 1000 · Bela Vista · São Paulo - SP · 01310-100", lat: -23.5648, lng: -46.6519, recebedor: "Ana", telefone: "11988887777" } } }}
       prefill={{ pedido: { loteId: "l1", numero: "ANA-001", cliente: "Ana Cosméticos" } }} /></div>
     case "compositor-mic": return <div style={{ height: "100vh", display: "flex", flexDirection: "column", background: "#efeae2" }}><div style={{ flex: 1 }} /><Compositor jid="x" contato="Camilo" onOtimista={() => {}} onResultado={() => {}} /></div>
+    case "tarefas-escuro": case "tarefas-aberto-escuro": case "tarefas-ligar": return <div style={{ height: "100vh", background: "var(--bg-page)" }}><AvisoWhatsapp onAbrir={() => {}} /><FormaBubble apiKey="" acima={<TarefasBubble />} /></div>
     case "aviso": case "aviso-escuro": return <div style={{ height: "100vh", background: "var(--bg-page)" }}><AvisoWhatsapp onAbrir={() => {}} /></div>
     case "fila": case "fila-m": case "fila-ensinar": {
       const h = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString()
@@ -788,6 +814,15 @@ function Telas() {
       pagamento: { total: 6540, sinal: 1962, pix: "#", pago: false, cartao: true, quantidade: 3000, entregaAte: "2026-12-04" },
     }} />
     case "condicao": return <CondicaoDemo />
+    case "calendario": case "calendario-semana": case "calendario-google": {
+      const d = (n: number) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toLocaleDateString("sv-SE") }
+      const k = (id: string, nome: string, n: number, coluna = 5) => ({ id, numero: `ORC-2026-${id}`, nomeCliente: nome, dimensoes: "", materialNome: "", preco: 4200, quantidade: 2000, data: "", coluna, dataEntregaPrevista: d(n) })
+      const l = (id: string, tipo: "receita" | "despesa", descricao: string, valor: number, n: number, nomeCliente?: string) => ({ id, tipo, descricao, valor, dataVencimento: d(n), status: "pendente" as const, criadoEm: "", nomeCliente, cardNumero: nomeCliente ? "ORC-2026-101" : undefined })
+      const kb = [k("101", "Perfumaria Modelo", 2), k("102", "Essências do Brás", 5, 7), k("103", "Bella Pele", -2), k("104", "Oud Real", 9, 3), k("105", "Clínica Vitta", 2, 4)]
+      const ls = [l("a", "receita", "Parcela 2/2", 3270, 2, "Perfumaria Modelo"), l("b", "despesa", "Papel cartão", 1350, 1), l("c", "despesa", "Aluguel", 4800, 6), l("e", "receita", "Sinal", 980, -1, "Bella Pele"), l("f", "despesa", "Energia", 690, 2), l("g", "receita", "Parcela 1/3", 1400, 12, "Oud Real")]
+      const c2 = { ...cfg, producao: { ...(cfg.producao ?? {}), fornecedores: [{ id: "f1", nome: "Jerograf", ativo: true, servicos: {} }], movimentos: [{ id: "m1", pedidoKey: "x", pedidoLabel: "ORC-2026-102", fornecedorId: "f1", etapa: "impressao", enviadoEm: d(-3), prazoPrevisto: d(3) }] } }
+      return <div style={{ height: "100vh" }}><CalendarioView kanban={kb as never} lancamentos={ls as never} config={c2 as never} onAbrirCard={() => {}} /></div>
+    }
     case "grandes": case "grandes-m": case "grandes-editar": return <div className="p-4 max-w-3xl"><GrandesNegociosCard onAbrirConversa={() => {}} /></div>
     case "fornecedores-receber": case "fornecedores-receber-m": return pagina(<FornecedoresView config={cfg} kanban={dados.kanban} lancamentos={lancs} historico={dados.historico} onSave={setCfg} />)
     case "esqueleto": return <div className="p-4 max-w-md space-y-3"><Esqueleto linhas={4} /><Esqueleto linhas={2} titulo={false} /></div>

@@ -4,6 +4,7 @@
 import type { KanbanCard, LancamentoFinanceiro } from "@/app/types"
 import type { Configuracoes, GastoFixo } from "@/app/config"
 import { supabase } from "./supabase"
+import { lerTodosLancamentos } from "./lancamentosServidor"
 import { lerConfigLinha } from "./configAtomica"
 import { hoje, calcularResumoFinanceiro, dreDoPeriodo, idsNeutros, idsEntradaNaoReceita, lancamentoNeutro } from "./financeiro"
 import { ehPedidoDigital, type PedidoParaReceber } from "./receberDigital"
@@ -13,6 +14,8 @@ import { financeiroDoAndar } from "./financeiroAndar"
 import { saldoInformado } from "./caixa"
 import { compararPedidos } from "./calibragem"
 import { pendencias } from "./pendenciasDono"
+import { bancosConectados } from "./bancosConectados"
+import { lerContasOpeni, openiConfigurada } from "./openi"
 import { recebiveisDigitais, consultaAsaas, vinculosDoBanco, type PedidoReceber } from "./digitalReceber"
 import type { StatusPluggy } from "./bancoServidor"
 import type { Rodada } from "./rateioRodada"
@@ -36,7 +39,7 @@ export const AJUDA_FINANCEIRO: Record<string, string> = {
   "?o=financeiro&parte=depende": "'Dinheiro parado' e integrações de cobrança/banco do 'Depende de você' (só situação)",
 }
 
-type Cfg = Configuracoes & { pluggy?: { itens?: unknown[] }; pluggyStatus?: StatusPluggy } & Record<string, unknown>
+type Cfg = Configuracoes & { pluggy?: { itens?: { id: string; nome?: string; historico?: boolean }[] }; pluggyStatus?: StatusPluggy } & Record<string, unknown>
 type Negocio = { comissaoValor: number; status: string }
 export type Dados = { kanban: KanbanCard[]; lancamentos: LancamentoFinanceiro[]; negocios: Negocio[]; cfg: Cfg }
 
@@ -57,12 +60,12 @@ export function intervalo(nome: PeriodoNome, hojeIso = hoje()): Intervalo {
 export async function carregarFinanceiro(): Promise<Dados> {
   const [kanban, lancamentos, negocios, cfg] = await Promise.all([
     supabase.from("KanbanCard").select("*").order("createdAt", { ascending: false }),
-    supabase.from("LancamentoFinanceiro").select("*").order("dataVencimento", { ascending: false }),
+    lerTodosLancamentos(),
     supabase.from("NegocioParceiro").select("*"),
     lerConfigLinha(),
   ])
   return {
-    kanban: (kanban.data ?? []) as KanbanCard[], lancamentos: (lancamentos.data ?? []) as LancamentoFinanceiro[],
+    kanban: (kanban.data ?? []) as KanbanCard[], lancamentos,
     negocios: (negocios.data ?? []) as Negocio[], cfg: (cfg.data?.data ?? {}) as Cfg,
   }
 }
@@ -83,7 +86,7 @@ function saldos(cfg: Cfg) {
   const p = cfg.pluggyStatus
   return {
     total: saldoInformado(cfg), contas,
-    pluggy: p ? { em: p.em, erro: p.erro ?? null, contas: (p.contas ?? []).map(c => ({ id: c.id, nome: c.nome, banco: c.banco, saldo: c.saldo })) } : null,
+    pluggy: p ? { em: p.em, erro: p.erro ?? null, contas: (p.contas ?? []).map(c => ({ id: c.id, nome: c.nome, banco: c.banco, saldo: c.saldo, ...(c.historico ? { historico: true } : {}) })) } : null,
   }
 }
 
@@ -171,8 +174,8 @@ async function depende(d: Dados) {
   let g: Awaited<ReturnType<typeof import("./gastosServidor").gastosAtuais>> | null = null
   try { g = await (await import("./gastosServidor")).gastosAtuais() } catch { g = null }
   const lista = pendencias({
-    env: { asaas: !!process.env.ASAAS_API_KEY, pluggy: !!(process.env.PLUGGY_CLIENT_ID && process.env.PLUGGY_CLIENT_SECRET), lalamoveProducao: false, cronSecret: false },
-    pluggyItens: c.pluggy?.itens?.length ?? 0,
+    env: { asaas: !!process.env.ASAAS_API_KEY, lalamoveProducao: false, cronSecret: false },
+    bancosConectados: bancosConectados(c, lerContasOpeni(), { pluggy: !!(process.env.PLUGGY_CLIENT_ID && process.env.PLUGGY_CLIENT_SECRET), openi: openiConfigurada() }),
     metaSaldo: g?.meta?.restante ?? null, metaDiasRestantes: g?.meta?.diasRestantes ?? null, metaTokenExpira: null, metaTokenTipo: null,
     iaRecargaEm: c.gastosCfg?.recargaIA?.em ?? null, iaDiasRestantes: g?.ia?.diasRestantes ?? null,
     designer: false, villa: false, videos: 0, feitos: c.pendenciasDono ?? {},

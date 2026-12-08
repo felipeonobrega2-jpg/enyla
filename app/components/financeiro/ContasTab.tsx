@@ -3,6 +3,7 @@ import { useState } from "react"
 import { Landmark, PiggyBank, CreditCard, Wallet, X } from "lucide-react"
 import { ContaBancaria, Configuracoes } from "../../config"
 import { brl } from "../../utils"
+import { saldoAtualDaConta, textoSaldoDoBanco } from "../../lib/saldoBanco"
 
 const TIPOS: { value: ContaBancaria["tipo"]; label: string; Icon: React.ElementType; cor: string }[] = [
   { value: "corrente", label: "Conta corrente",    Icon: Landmark,    cor: "#3b82f6" },
@@ -23,6 +24,7 @@ export function ContasTab({ config, onUpdateConfig }: Props) {
   const [modal, setModal] = useState<ContaBancaria | true | null>(null)
   const [editandoSaldo, setEditandoSaldo] = useState<string | null>(null)
   const [saldoTemp, setSaldoTemp] = useState("")
+  const exibido = (c: ContaBancaria) => saldoAtualDaConta(c, config.saldosDoBanco, config.saldosManuaisEm)
 
   function save(c: ContaBancaria) {
     const next = contas.find(x => x.id === c.id)
@@ -47,7 +49,7 @@ export function ContasTab({ config, onUpdateConfig }: Props) {
 
   function iniciarEdicaoSaldo(c: ContaBancaria) {
     setEditandoSaldo(c.id)
-    setSaldoTemp(c.saldo != null ? String(c.saldo) : "")
+    setSaldoTemp(exibido(c).saldo != null ? String(exibido(c).saldo) : "")
   }
 
   function salvarSaldo(id: string) {
@@ -60,9 +62,9 @@ export function ContasTab({ config, onUpdateConfig }: Props) {
   }
 
   const ativas = contas.filter(c => c.ativa)
-  const totalCaixa = ativas.filter(c => c.tipo !== "credito").reduce((s, c) => s + (c.saldo ?? 0), 0)
+  const totalCaixa = ativas.filter(c => c.tipo !== "credito").reduce((s, c) => s + (exibido(c).saldo ?? 0), 0)
   const totalCredito = ativas.filter(c => c.tipo === "credito").reduce((s, c) => s + (c.limite ?? 0), 0)
-  const contasComSaldo = ativas.filter(c => c.tipo !== "credito" && c.saldo != null).length
+  const contasComSaldo = ativas.filter(c => c.tipo !== "credito" && exibido(c).saldo != null).length
   const totalContas = ativas.filter(c => c.tipo !== "credito").length
 
   return (
@@ -101,6 +103,7 @@ export function ContasTab({ config, onUpdateConfig }: Props) {
             const t = TIPOS.find(x => x.value === c.tipo)!
             const isEd = editandoSaldo === c.id
             const isDebitoConta = c.tipo !== "credito"
+            const ex = exibido(c)
             return (
               <div key={c.id}
                 className={`bg-white border border-[rgba(60,60,67,0.08)] rounded-2xl px-5 py-4 transition-opacity ${!c.ativa ? "opacity-50" : ""}`}>
@@ -183,20 +186,26 @@ export function ContasTab({ config, onUpdateConfig }: Props) {
                       <button onClick={() => iniciarEdicaoSaldo(c)}
                         className="flex items-center gap-1.5 group">
                         <span className={`text-[15px] font-bold ds-num transition-colors ${
-                          c.saldo == null ? "text-[#C7C7CC]" :
-                          c.saldo >= 0 ? "text-[#009351]" : "text-[#d33a3c]"
+                          ex.saldo == null ? "text-[#C7C7CC]" :
+                          ex.saldo >= 0 ? "text-[#009351]" : "text-[#d33a3c]"
                         }`}>
-                          {c.saldo != null ? brl(c.saldo) : "—"}
+                          {ex.saldo != null ? brl(ex.saldo) : "—"}
                         </span>
                         <svg className="w-3 h-3 text-[#C7C7CC] group-hover:text-[#8E8E93] transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                           <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                         </svg>
                       </button>
                     )}
-                    {c.saldo != null && !isEd && (
+                    {ex.doBanco && !isEd && (
+                      <span className="text-[10px] text-[#8E8E93]">{textoSaldoDoBanco(ex.doBanco)}</span>
+                    )}
+                    {ex.saldo != null && !isEd && (
                       <span className="text-[10px] text-[#8E8E93] ml-auto">clique para atualizar</span>
                     )}
                   </div>
+                )}
+                {isDebitoConta && (
+                  <p className="mt-1.5 text-[10px] text-[#8E8E93]">Dá para editar à mão; a próxima sincronização do banco sobrescreve.</p>
                 )}
               </div>
             )
@@ -215,6 +224,7 @@ export function ContasTab({ config, onUpdateConfig }: Props) {
       {modal && (
         <ModalConta
           inicial={modal === true ? null : modal}
+          saldoInicial={modal === true ? undefined : exibido(modal).saldo}
           onSave={save}
           onClose={() => setModal(null)}
         />
@@ -223,8 +233,9 @@ export function ContasTab({ config, onUpdateConfig }: Props) {
   )
 }
 
-function ModalConta({ inicial, onSave, onClose }: {
+function ModalConta({ inicial, saldoInicial, onSave, onClose }: {
   inicial: ContaBancaria | null
+  saldoInicial?: number
   onSave: (c: ContaBancaria) => void
   onClose: () => void
 }) {
@@ -233,7 +244,7 @@ function ModalConta({ inicial, onSave, onClose }: {
   const [tipo, setTipo]   = useState<ContaBancaria["tipo"]>(inicial?.tipo ?? "corrente")
   const [cor, setCor]     = useState(inicial?.cor ?? CORES[0])
   const [limite, setLimite] = useState(String(inicial?.limite ?? ""))
-  const [saldo, setSaldo]   = useState(inicial?.saldo != null ? String(inicial.saldo) : "")
+  const [saldo, setSaldo]   = useState(saldoInicial != null ? String(saldoInicial) : "")
 
   function salvar() {
     if (!nome.trim()) return
@@ -245,7 +256,7 @@ function ModalConta({ inicial, onSave, onClose }: {
       tipo,
       cor,
       limite: tipo === "credito" ? (parseFloat(limite) || undefined) : undefined,
-      saldo:  tipo !== "credito" && !isNaN(saldoNum) ? saldoNum : undefined,
+      saldo:  tipo !== "credito" && !isNaN(saldoNum) ? (saldoInicial != null && saldoNum === saldoInicial ? (inicial?.saldo ?? saldoNum) : saldoNum) : undefined,
       padrao: inicial?.padrao ?? false,
       ativa:  inicial?.ativa ?? true,
     })

@@ -117,7 +117,7 @@ export function AvisoWhatsapp({ oculto, onContagem, onAbrir, onOrcamento }: {
       {/* Prévia de mensagem nova */}
       {toast && !aberto && (
         <button onClick={() => { setToast(null); setAberto(true) }}
-          className="fixed bottom-[84px] right-5 z-[55] w-[320px] text-left rounded-2xl px-3.5 py-3 shadow-2xl flex items-start gap-3 wa-espiar print:hidden"
+          className="fixed bottom-[148px] right-5 z-[55] w-[320px] text-left rounded-2xl px-3.5 py-3 shadow-2xl flex items-start gap-3 wa-espiar print:hidden"
           style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
           <Avatar nome={toast.nome} jid={toast.jid} />
           <span className="min-w-0 flex-1">

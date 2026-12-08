@@ -7,6 +7,7 @@ import { lerCampos } from "@/app/lib/configAtomica"
 import { supabase } from "@/app/lib/supabase"
 import { filtroDoAgente } from "@/app/lib/agenteLeads"
 import { gastoFixo } from "@/app/lib/gastoFixoExterno"
+import { sincronizarManual } from "@/app/lib/bancoManual"
 import { lancamento } from "@/app/lib/lancamentoExterno"
 import { lancarDespesaExterno } from "@/app/lib/lancarDespesaExterno"
 import { renomearFornecedorExterno } from "@/app/lib/renomearFornecedorExterno"
@@ -42,6 +43,9 @@ import { leituraParceiros, AJUDA_PARCEIROS } from "@/app/lib/parceirosExterno"
 import type { PedidoTexto } from "@/app/lib/prospectorTextos"
 import { leituraTextosProspector, guardarTextoProspector, ativarTextoProspector, AJUDA_TEXTOS_PROSPECTOR } from "@/app/lib/prospectorTextosServidor"
 import { lerPrazosFornecedores, AJUDA_PRAZOS_FORNECEDORES, PODEM_LER_PRAZOS } from "@/app/lib/prazosFornecedoresExterno"
+import { lerConversaCliente, AJUDA_CONVERSA_CLIENTE, PODEM_LER_CONVERSA_CLIENTE } from "@/app/lib/conversaClienteExterno"
+import { corrigirParceria, lerCorrecoesParceria, AJUDA_CORRIGIR_PARCERIA, AJUDA_CORRECOES_PARCERIA, PODE_CORRIGIR_PARCERIA } from "@/app/lib/parceriaExterna"
+import { lerCampanhaDigital, AJUDA_CAMPANHA_DIGITAL, PODEM_LER_CAMPANHA_DIGITAL } from "@/app/lib/campanhaDigitalExterno"
 
 // Porta de acesso dos diretores na nuvem (ex.: Grok Bot). Pública no proxy, mas cada chamada exige a chave do diretor
 // (Authorization: Bearer enyla_<diretor>_...). Leitura da empresa e as mesmas ferramentas da conversa com o Felipe;
@@ -50,6 +54,7 @@ export const maxDuration = 120
 
 const AREAS = ["comercial", "producao", "financeiro", "marketing", "sistema"]
 const MINHA_AREA: Record<IdDiretor, string> = { coo: "producao", cco: "comercial", cmo: "marketing", cfo: "financeiro", cto: "sistema" }
+const PODE_SINCRONIZAR_BANCO: IdDiretor[] = ["cfo"]
 const FERRAMENTAS = ["registrar_plano", "pedir_ferramenta", "pedir_contratacao", "guardar_conhecimento", "ordenar_funcionario"]
 const novoId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 const hora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
@@ -74,7 +79,7 @@ export async function GET(req: NextRequest) {
 
   if (!o) return NextResponse.json({
     voce: `${info.nome}, ${info.cargo} (${info.area})`,
-    leitura: { "?o=dossie": "lista dos arquivos do dossiê (história, manual do sistema, linha do tempo, todas as conversas)", "?o=arquivo&nome=": "um arquivo do dossiê (markdown)", "?o=conhecimento": "conhecimento vivo do sistema (JSON)", "?o=videos": "SÓ CMO e CTO. Cortes de 15 a 45 s marcados nos vídeos do Felipe (início/fim em segundos, tipo, link). Nada é publicado: até 3 cortes por semana e o Felipe aprova antes", "?o=empresa": "a empresa agora: números, sua área, seu plano, equipe", "?o=detalhe&area=": AREAS.join(" | ") + " | parceiros (só CCO e CMO) | prospector_textos (só CCO e CMO)", "?o=detalhe&area=comercial&pagina=&jid=": AJUDA_COMERCIAL, ...(podeAcionarComercial(diretor) ? { "?o=detalhe&area=prospector_textos": AJUDA_TEXTOS_PROSPECTOR } : {}), ...(podeAcionarComercial(diretor) ? { "?o=parceiros": AJUDA_PARCEIROS } : { "?o=parceiros": "SÓ PARA AS CHAVES DO CCO E DA CMO (as outras recebem 403): cadastros de /parceiros e respostas do Prospector" }), "?o=historico_offset": AJUDA_HISTORICO_OFFSET, "?o=prazos_fornecedores": PODEM_LER_PRAZOS.includes(diretor) ? AJUDA_PRAZOS_FORNECEDORES : "SÓ PARA AS CHAVES DO COO E DO CTO (as outras recebem 403): prazos cadastrais dos fornecedores de produção", "?o=conversa": "o que você e o Felipe conversaram", "?o=pendencias_felipe": "TODAS AS CHAVES: as até 5 pendências do Felipe do dia (valor × urgência; valor em R$ ou null = sem valor, estimativa marcada), com quem pediu, e as suas abertas", ...(podeAcionarComercial(diretor) ? { "?o=propostas": AJUDA_PROPOSTAS } : { "?o=propostas": "SÓ PARA AS CHAVES DO CCO E DA CMO (as outras recebem 403): propostas Offset em JSON paginado" }), "?o=facas": AJUDA_FACAS, ...(podeAcionarComercial(diretor) ? { "?o=perto": AJUDA_PERTO } : { "?o=perto": "SÓ PARA AS CHAVES DO CCO E DA CMO (as outras recebem 403): a lista 'Perto de você'" }), ...(diretor === "cfo" ? { ...AJUDA_FINANCEIRO, ...AJUDA_CUSTO_LOTE } : { "?o=financeiro": "SÓ PARA A CHAVE DO CFO (as outras recebem 403): leitura financeira completa", "?o=custo_lote": "SÓ PARA A CHAVE DO CFO (as outras recebem 403): custo real por lote Offset" }), ...(diretor === "cmo" ? { "?o=meta_ads": "Meta Ads ao vivo (só leitura): conta, campanhas, conjuntos e anúncios; hoje, 7 e 30 dias; cache de 3 min; bloco funil por campanha (7 e 30 dias: leads, mql, orçamentos, pedidos, vendido, gasto, custo por lead e por MQL) e previsaoSaldoDias" } : {}) },
+    leitura: { "?o=dossie": "lista dos arquivos do dossiê (história, manual do sistema, linha do tempo, todas as conversas)", "?o=arquivo&nome=": "um arquivo do dossiê (markdown)", "?o=conhecimento": "conhecimento vivo do sistema (JSON)", "?o=videos": "SÓ CMO e CTO. Cortes de 15 a 45 s marcados nos vídeos do Felipe (início/fim em segundos, tipo, link). Nada é publicado: até 3 cortes por semana e o Felipe aprova antes", "?o=empresa": "a empresa agora: números, sua área, seu plano, equipe", "?o=detalhe&area=": AREAS.join(" | ") + " | parceiros (só CCO e CMO) | prospector_textos (só CCO e CMO)", "?o=detalhe&area=comercial&pagina=&jid=": AJUDA_COMERCIAL, ...(podeAcionarComercial(diretor) ? { "?o=detalhe&area=prospector_textos": AJUDA_TEXTOS_PROSPECTOR } : {}), ...(podeAcionarComercial(diretor) ? { "?o=parceiros": AJUDA_PARCEIROS } : { "?o=parceiros": "SÓ PARA AS CHAVES DO CCO E DA CMO (as outras recebem 403): cadastros de /parceiros e respostas do Prospector" }), "?o=historico_offset": AJUDA_HISTORICO_OFFSET, "?o=prazos_fornecedores": PODEM_LER_PRAZOS.includes(diretor) ? AJUDA_PRAZOS_FORNECEDORES : "SÓ PARA AS CHAVES DO COO E DO CTO (as outras recebem 403): prazos cadastrais dos fornecedores de produção", "?o=conversa": "o que você e o Felipe conversaram", "?o=conversa_cliente&jid=|pedido=&de=&ate=&limite=": PODEM_LER_CONVERSA_CLIENTE.includes(diretor) ? AJUDA_CONVERSA_CLIENTE : "SÓ PARA AS CHAVES DO CFO E DO CTO (as outras recebem 403): texto da conversa de WhatsApp de um cliente, por jid ou pedido", "?o=correcoes_parceria&id=&limite=": PODE_CORRIGIR_PARCERIA.includes(diretor) ? AJUDA_CORRECOES_PARCERIA : "SÓ PARA A CHAVE DO CFO (as outras recebem 403): auditoria das correções de Parcerias", "?o=campanha_digital&conferir=": PODEM_LER_CAMPANHA_DIGITAL.includes(diretor) ? AJUDA_CAMPANHA_DIGITAL : "SÓ PARA AS CHAVES DA CMO, DA CCO E DO CTO (as outras recebem 403): leitura da Campanha digital v2 (dry-run e medição; jid mascarado; não envia)", "?o=pendencias_felipe": "TODAS AS CHAVES: as até 5 pendências do Felipe do dia (valor × urgência; valor em R$ ou null = sem valor, estimativa marcada), com quem pediu, e as suas abertas", ...(podeAcionarComercial(diretor) ? { "?o=propostas": AJUDA_PROPOSTAS } : { "?o=propostas": "SÓ PARA AS CHAVES DO CCO E DA CMO (as outras recebem 403): propostas Offset em JSON paginado" }), "?o=facas": AJUDA_FACAS, ...(podeAcionarComercial(diretor) ? { "?o=perto": AJUDA_PERTO } : { "?o=perto": "SÓ PARA AS CHAVES DO CCO E DA CMO (as outras recebem 403): a lista 'Perto de você'" }), ...(diretor === "cfo" ? { ...AJUDA_FINANCEIRO, ...AJUDA_CUSTO_LOTE } : { "?o=financeiro": "SÓ PARA A CHAVE DO CFO (as outras recebem 403): leitura financeira completa", "?o=custo_lote": "SÓ PARA A CHAVE DO CFO (as outras recebem 403): custo real por lote Offset" }), ...(diretor === "cmo" ? { "?o=meta_ads": "Meta Ads ao vivo (só leitura): conta, campanhas, conjuntos e anúncios; hoje, 7 e 30 dias; cache de 3 min; bloco funil por campanha (7 e 30 dias: leads, mql, orçamentos, pedidos, vendido, gasto, custo por lead e por MQL) e previsaoSaldoDias" } : {}) },
     escrita: { "POST {acao:'relatar', texto}": "manda algo ao Felipe",
       "POST {acao:'restaurar_fila', ids}": "QUALQUER DIRETOR. Devolve à Fila de mensagens itens que foram dispensados (ids no formato fu-{jid}-{ultima_enviada_at}). Id que não está dispensado é ignorado. Não envia nada: o item só reaparece para envio manual. Responde { devolvidos }",
       "POST {acao:'dispensar_pendencia', chave, motivo, ate?}": "QUALQUER DIRETOR. Dispensa uma pendência (a chave vem em ?o=empresa, campo pendencias) com motivo obrigatório (sem motivo: 400); ate (AAAA-MM-DD) opcional: depois dessa data ela volta. Não apaga nada",
@@ -85,9 +90,10 @@ export async function GET(req: NextRequest) {
       ...(podeAcionarComercial(diretor) ? { "POST {acao:'importar_prospectos', itens:[{nome, cnpj, email?, celular?, cidade?, origem}]}": `SÓ CCO e CMO (as outras recebem 403). Grava na base do Prospector (etapa 'encontrado'), no máximo ${MAX_ITENS_IMPORTAR} itens por chamada. nome, cnpj (válido; a base exige CNPJ) e origem (livre, ex. 'acabadora_coo') obrigatórios. Mesma normalização de telefone e deduplicação por CNPJ, telefone e e-mail do importador; quem está na lista de exclusão (pediu para não receber ou foi descartado) é recusado. Nada é enviado. Resposta: { ok, criados, duplicados, recusados } com o motivo de cada um; fica no histórico do prospecto quem importou` } : {}),
       "POST {acao:'lead', operacao:'perdido'|'orcado'|'reabrir', jid | cliente, motivo}": "SÓ AS CHAVES DO CCO E DO COO (as outras recebem 403). perdido exige motivo (400 sem); orcado é manual, para quando a detecção do orçamento enviado pelo Felipe falhar; reabrir volta o lead ao normal. Nada é apagado (fica no histórico) e nada é enviado ao cliente. Resposta: { ok, resultado, jid }",
       "POST {acao:'gasto_fixo', operacao:'criar'|'editar'|'desativar', id, nome, valor, diaVencimento, categoriaId, contaId, obs}": "SÓ A CHAVE DO CFO (as outras recebem 403). Cadastra, edita ou desativa um gasto fixo (Financeiro → Cadastros → Gastos fixos). criar exige nome e valor (reais, > 0); editar e desativar exigem id; diaVencimento 1 a 31; a conta de pagamento é contaId e anotações como 'cartão 7150' vão em obs. Desativar só põe ativa:false, nunca apaga. Resposta: { ok, resultado, gasto } com o item gravado",
+      ...(PODE_CORRIGIR_PARCERIA.includes(diretor) ? AJUDA_CORRIGIR_PARCERIA : { "POST {acao:'corrigir_parceria', ...}": "SÓ A CHAVE DO CFO (as outras recebem 403): corrige valores, cancela (sem apagar) ou corrige comissão de um negócio de Parcerias, com auditoria" }),
       ...(diretor === "cfo" ? {
         "POST {acao:'lancamento', operacao:'criar'|'editar'|'desativar'|'estornar', id, tipo, descricao, valor, dataVencimento, dataPagamento, status, categoria, subcategoria, contaId, fornecedorId, formaPagamento, obs, cardId, cardNumero, nomeCliente, loteId, loteNumero}": "SÓ A CHAVE DO CFO. Lançamentos e contas a pagar (despesa não paga). criar exige tipo (receita|despesa), descricao, valor (reais, > 0) e dataVencimento; editar, desativar e estornar exigem id; datas AAAA-MM-DD; status pendente|pago|atrasado; formaPagamento pix|boleto|cartao_credito|cartao_debito|dinheiro|transferencia|outro|conta. status 'pago' é só baixa no livro: não dispara pagamento. Desativar e estornar nunca apagam a linha (marcam estornadoEm/estornadoPor). Resposta: { ok, resultado, lancamento }",
-        "POST {acao:'conciliacao', operacao:'vincular'|'vincularVarios'|'atualizar'|'criar'|'ignorar'|'desfazer', txId, lancamentoId, lancamentoIds, campos, lancamentos, sempre, ensinar}": "SÓ A CHAVE DO CFO. Decide um movimento de banco_transacoes (txId): vincular a um lançamento, vincularVarios, atualizar (baixa no lançamento com campos), criar lançamentos ou ignorar. desfazer é lógico: estorna os lançamentos criados (nada é apagado) e devolve a transação a pendente. Sem contraparte_doc nem bruto na resposta. Resposta: { ok, resultado, tx, lancamentos }",
+        "POST {acao:'conciliacao', operacao:'vincular'|'vincularVarios'|'atualizar'|'criar'|'ignorar'|'desfazer'|'desvincular', txId, lancamentoId, lancamentoIds, campos, lancamentos, sempre, ensinar}": "SÓ A CHAVE DO CFO. Decide um movimento de banco_transacoes (txId): vincular a um lançamento, vincularVarios, atualizar (baixa no lançamento com campos), criar lançamentos ou ignorar. desfazer é lógico: estorna os lançamentos criados (nada é apagado) e devolve a transação a pendente. desvincular tira só o vínculo de um lançamento já estornado (txId + lancamentoId), sem estornar os demais; se não sobrar vínculo a transação volta a pendente; fica registrado no historico da transação. Sem contraparte_doc nem bruto na resposta. Resposta: { ok, resultado, tx, lancamentos }",
         "POST {acao:'categoria', operacao:'criar'|'editar'|'desativar', tipo:'receita'|'despesa', id, nome, subcategorias, ativa}": "SÓ A CHAVE DO CFO. Categorias financeiras. criar exige nome; editar e desativar exigem id. Desativar só põe ativa:false, a categoria continua na lista. Resposta: { ok, resultado, categoria }",
       } : {}),
       ...(diretor === "cto" ? {
@@ -99,6 +105,7 @@ export async function GET(req: NextRequest) {
       ...(comerciaisDoDiretor(diretor).length ? { "POST {acao:'ordenar_funcionario', funcionario:'atendente'|'followup'|'reativacao', cliente | jid, ordem}": "SÓ CCO e CMO (as outras recebem 403). O agente do Comercial escreve a mensagem para UM lead com o histórico do WhatsApp; REGRA (25/11): só 'cliente' (quem já comprou, nível A, B ou C) precisa do Aprovo do Felipe. Para LEAD (nunca comprou; cadastro sem compra e orçamento aberto não contam) a mensagem SAI DIRETO pelo agente indicado, só com o agente ligado e dentro do horário dele (senão 409 'fora do horário do agente', nada é criado), no máximo 20 envios diretos por dia por diretor (a 21ª volta 429). Cliente A, B, C ou nível 'indefinido' (já comprou sem curva, compra antiga, só digital, ligação fraca com quem comprou, erro de leitura) vai para a fila do Aprovo, no máximo 20 esperando por diretor (a 21ª volta 429). Texto que promete orçamento sem link real e Felipe escrevendo na conversa também vão para a fila. GRÁFICA DO PROSPECTOR (telefone em prospectos_parceiros, nível lead) NÃO passa pelo Aprovo (regra de 26/11), com a chave ligada ou desligada: sai direto (destino 'enviado_direto'), mesmo sem conversa anterior, só de segunda a sexta das 8h às 20h (senão 409), prospecto excluído (opt_out ou descartado) volta 409 e nada sai, com espaçamento de alguns segundos entre envios, e não conta nos 20 diretos de lead. CHAVE `aprovoObrigatorio` (AppConfig, padrão false): com aprovoObrigatorio=false a mensagem SAI DIRETO pelo funcionário indicado também para cliente A, B, C e indefinido (e para Cobrança, Follow-up e Reativação), com as travas de horário do agente, exclusão, limite diário por diretor e espaçamento; destino 'enviado_direto', motivo 'aprovo_desligado'. Nesse modo, o que iria para a fila volta 409 com o motivo e nada é criado (texto que promete orçamento sem link real, Felipe na conversa), e todo valor em R$ que fale de saldo ou falta pagar tem de bater ao centavo com o a receber do pedido lido na hora (o mesmo de ?o=detalhe&area=financeiro; divergiu: 409, nada sai). Cada envio direto e cada recusa ficam no histórico (aprovoDesligadoLog: quem mandou, agente, texto completo, data e hora). Com aprovoObrigatorio=true tudo volta à fila como antes Lead sem WhatsApp que não é prospecto: 404. Resposta: { ok, resultado, destino: 'enviado_direto'|'fila_aprovo', motivo, nivel, id }; leia o nível antes em ?o=perto ou ?o=detalhe&area=comercial" } : {}),
       "POST {acao:'gravar_digital', id, situacaoArte?, prazoEntrega?, arteAprovadaEm?, motivo}": "QUALQUER DIRETOR (arteAprovadaEm: só CTO e COO). Grava no pedido Digital (id DIG-0000) só a situação da arte (sem arte | enviada | ajustes pedidos | aprovada | prova autorizada) e/ou o prazo de entrega (YYYY-MM-DD; vazio limpa e volta a 'a confirmar'). arteAprovadaEm (opcional): instante ISO com fuso, ex. 2026-11-13T14:00:00.000Z, no passado e não anterior à criação do pedido; é a data de que o acompanhamento parte para prever a entrega (use nos pedidos cuja arte foi aprovada no WhatsApp antes do gravador automático); outras chaves recebem 403 e nada é gravado. Informe ao menos um dos três; motivo obrigatório (até 300 caracteres). Registra no pedido quem gravou (seu nome), quando (Brasília), o motivo e o valor anterior de arteAprovadaEm (null se não havia). Não mexe em pagamento, status, custo nem mensagem, e não manda nada ao cliente. 400 com o motivo e nada alterado se algo estiver inválido; 403 se arteAprovadaEm vier de quem não é CTO/COO; 404 se o pedido não existe. Resposta: { ok, id, situacaoArte, prazoEntrega, arteAprovadaEm }",
       "POST {acao:'cadastrar_fornecedor', nome, celular, contato?, servicos?, prazo?, obs?}": "SÓ A CHAVE DO COO (as outras recebem 403). Cria UM fornecedor novo, ativo, em AppConfig.producao.fornecedores (id f-...). nome e celular obrigatórios (400 sem); celular brasileiro com DDD, normalizado para E.164 (+55...). servicos (opcional) é um objeto com as chaves impressao, verniz, corte_vinco, colagem, hot_stamping, laminacao, cada uma { tipo: acerto_milheiro|fixo_chapa|por_folha|por_m2|por_unidade|por_trabalho, valor?, acerto?, milheiro?, precosPorTipo?, orcarPorPedido? } (preço e acerto em reais), o mesmo formato do cadastro de /parceiros; prazo (opcional) em dias, inteiro de 1 a 365 (padrão 5); contato e obs opcionais. Se já existe fornecedor com o mesmo celular, não duplica: devolve o existente (criado:false) e não altera nada. Não edita nem apaga fornecedor existente e não envia mensagem a ninguém. Registra quem criou e quando (AppConfig.fornecedoresCadastradosPorta). Resposta: { ok, resultado, criado, id, fornecedor, registro }",
+      ...(PODE_SINCRONIZAR_BANCO.includes(diretor) ? { "POST {acao:'sincronizar_banco'}": "SÓ A CHAVE DO CFO (as outras recebem 403). Faz o mesmo que o botão 'Atualizar extrato' da aba Banco: pede à Openi que busque de novo no banco (resync, espera até ~25 s), lê Openi, Asaas e Pluggy (a que estiver ligada) e grava só as linhas novas (idempotente, nada que já existe é alterado). Limite no banco, dividido com o botão: 1 a cada 5 minutos e no máximo 20 por dia (dia em Brasília); estourou: 429 com podeEm (ISO) e nada é lido. O cron e o webhook não entram na conta. ATENÇÃO: o resync é assíncrono, 'não há garantia de quando os dados estarão atualizados'; um Pix recente pode demorar no Itaú/Open Finance e continuar fora (veja aviso e pedidoResync). Resposta: { ok, novas, porConta: [{ conta, novas, ultimaTransacao, atualizadoEm? }], pedidoResync?: { pedido, concluido, lastSyncedAt }, aviso?, erro? } (horários em ISO; sem documento de contraparte, sem JSON bruto). Erro de uma fonte não derruba as outras: vai em erro" } : { "POST {acao:'sincronizar_banco'}": "SÓ A CHAVE DO CFO (as outras recebem 403): atualiza o extrato do banco" }),
       "POST {acao:'cancelar_ordem', id}": "QUALQUER DIRETOR. Cancela uma ordem SUA (id do cartão, devolvido por ordenar_funcionario) que ainda está esperando o Aprovo (status aguardando). Só marca como cancelada (canceladoPor, canceladoEm): nunca apaga nada e nada é enviado. Ordem de outro diretor ou que não existe: 404; já enviada, descartada, com erro ou cancelada: 409. A tela da diretoria mostra 'Cancelada' e não oferece o Aprovo. Resposta: { ok, resultado, id }",
       ...Object.fromEntries(FERRAMENTAS.map(f => [`POST {acao:'${f}', ...}`, "ferramenta (ver instruções)"])) },
     limitePorHora: LIMITE_POR_HORA,
@@ -131,6 +138,21 @@ export async function GET(req: NextRequest) {
 
   if (o === "historico_offset") {
     const l = await lerHistoricoOffset()
+    return NextResponse.json(l.corpo, { status: l.status })
+  }
+
+  if (o === "conversa_cliente") {
+    const l = await lerConversaCliente(diretor, req.nextUrl.searchParams)
+    return NextResponse.json(l.corpo, { status: l.status })
+  }
+
+  if (o === "correcoes_parceria") {
+    const l = await lerCorrecoesParceria(diretor, req.nextUrl.searchParams)
+    return NextResponse.json(l.corpo, { status: l.status })
+  }
+
+  if (o === "campanha_digital") {
+    const l = await lerCampanhaDigital(diretor, req.nextUrl.searchParams)
     return NextResponse.json(l.corpo, { status: l.status })
   }
 
@@ -238,7 +260,7 @@ export async function GET(req: NextRequest) {
       outrasAreas: blocos.filter(b => b !== meu).map(b => b.split("\n").slice(0, 3).join("\n")),
     })
   }
-  return NextResponse.json({ erro: "o: empresa, detalhe, conversa, pendencias_felipe, perto, historico_offset, prazos_fornecedores (só COO e CTO), propostas, parceiros (CCO e CMO) ou financeiro ou custo_lote (só CFO)" }, { status: 400 })
+  return NextResponse.json({ erro: "o: empresa, detalhe, conversa, pendencias_felipe, perto, historico_offset, prazos_fornecedores (só COO e CTO), conversa_cliente (só CFO e CTO), correcoes_parceria (só CFO), campanha_digital (só CMO, CCO e CTO), propostas, parceiros (CCO e CMO) ou financeiro ou custo_lote (só CFO)" }, { status: 400 })
 }
 
 export async function POST(req: NextRequest) {
@@ -261,6 +283,12 @@ export async function POST(req: NextRequest) {
     msg = { id: novoId(), de: "diretor", texto: r.resultado, em: new Date().toISOString(), nuvem: true }
     await gravarConversa(diretor, [...await lerConversa(diretor), msg])
     return NextResponse.json({ ok: true, resultado: r.resultado, gasto: r.gasto })
+  } else if (b.acao === "corrigir_parceria") {
+    const r = await corrigirParceria(diretor, b)
+    if (r.status !== 200) return NextResponse.json(r.corpo, { status: r.status })
+    msg = { id: novoId(), de: "diretor", texto: String(r.corpo.resultado), em: new Date().toISOString(), nuvem: true }
+    await gravarConversa(diretor, [...await lerConversa(diretor), msg])
+    return NextResponse.json(r.corpo)
   } else if (b.acao === "lancamento" || b.acao === "conciliacao" || b.acao === "categoria") {
     if (diretor !== "cfo") return NextResponse.json({ erro: `${b.acao} é só para a chave do CFO.` }, { status: 403 })
     const r = b.acao === "lancamento" ? await lancamento(b) : b.acao === "conciliacao" ? await conciliacao(b) : await categoria(b)
@@ -312,6 +340,15 @@ export async function POST(req: NextRequest) {
     await gravarConversa(diretor, [...await lerConversa(diretor), msg])
     after(async () => { const { avisarNovos } = await import("@/app/lib/pendenciasFelipeServidor"); await avisarNovos().catch(() => null) })
     return NextResponse.json(r.corpo)
+  } else if (b.acao === "sincronizar_banco") {
+    if (!PODE_SINCRONIZAR_BANCO.includes(diretor)) return NextResponse.json({ erro: "sincronizar_banco é só para a chave do CFO." }, { status: 403 })
+    const r = await sincronizarManual()
+    if (r.status === 200) {
+      const resumo = `Atualizei o extrato do banco: ${r.corpo.novas} linha(s) nova(s).${r.corpo.aviso ? ` ${r.corpo.aviso}` : ""}`
+      msg = { id: novoId(), de: "diretor", texto: resumo, em: new Date().toISOString(), nuvem: true }
+      await gravarConversa(diretor, [...await lerConversa(diretor), msg])
+    }
+    return NextResponse.json(r.corpo, { status: r.status })
   } else if (b.acao === "cancelar_ordem") {
     const r = await cancelarOrdem(diretor, b)
     return NextResponse.json(r.corpo, { status: r.status })
@@ -372,7 +409,7 @@ export async function POST(req: NextRequest) {
       await gravarConversa(diretor, [...await lerConversa(diretor), msg])
       return NextResponse.json({ ok: true, resultado: saida, destino: r.destino, motivo: r.motivo, nivel: r.nivel, id: r.acao.id })
     }
-  } else return NextResponse.json({ erro: `acao: relatar, importar_prospectos, lancar_despesa, renomear_fornecedor, mover_card, registrar_movimento, gravar_digital, guardar_texto_prospector, ativar_texto_prospector, mensagem_fornecedor, cadastrar_fornecedor, cancelar_ordem, tarefa_felipe, pendencia_felipe, dispensar_pendencia, reabrir_pendencia, restaurar_fila, ${FERRAMENTAS.join(", ")}` }, { status: 400 })
+  } else return NextResponse.json({ erro: `acao: relatar, corrigir_parceria (só CFO), importar_prospectos, lancar_despesa, renomear_fornecedor, mover_card, registrar_movimento, gravar_digital, guardar_texto_prospector, ativar_texto_prospector, mensagem_fornecedor, cadastrar_fornecedor, cancelar_ordem, tarefa_felipe, pendencia_felipe, dispensar_pendencia, reabrir_pendencia, restaurar_fila, sincronizar_banco (só CFO), ${FERRAMENTAS.join(", ")}` }, { status: 400 })
   await gravarConversa(diretor, [...await lerConversa(diretor), msg])
   return NextResponse.json({ ok: true, resultado: saida })
 }

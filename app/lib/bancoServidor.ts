@@ -5,21 +5,24 @@ import { lerConfigLinha } from "./configAtomica"
 import { randomUUID } from "crypto"
 import { supabase } from "./supabase"
 import { contas as contasPluggy, item as itemPluggy, transacoes, pluggyConfigurada, atualizarItem, bancoParado, recusaDoMeuPluggy, ContaPluggy } from "./pluggy"
-import { daPluggy, sugerir, aprender, aprenderConta, contasNovasDoBanco, type ContaVista, completarSugestao as completar, regrasDoHistorico, paresDeDevolucao, FOI_E_VOLTOU, regraConfiavel, regraDaTx, aceitouSemMudar, zerarConfianca, vinculosPorSoma, TxBanco, TxPluggy, RegraBanco, SugestaoBanco, ContasDoBanco } from "./banco"
+import { daPluggy, sugerir, aprender, aprenderConta, contasNovasDoBanco, itemHistorico, contaHistorica, type ContaVista, completarSugestao as completar, regrasDoHistorico, paresDeDevolucao, FOI_E_VOLTOU, regraConfiavel, regraDaTx, aceitouSemMudar, zerarConfianca, vinculosPorSoma, TxBanco, TxPluggy, RegraBanco, SugestaoBanco, ContasDoBanco } from "./banco"
 import { montarPedidos, pedidoEntregue, nomeChave, type Pedido } from "./negocio"
 import { previstosEmAberto, pedidoDoCusto, type PrevistoPedido } from "./calibragem"
-import { fonteDoExtrato, openiConfigurada, openiJunto, lerContasOpeni, contaValeNaData, transacoesOpeni, daOpeni, type TxOpeni } from "./openi"
+import { fonteDoExtrato, openiConfigurada, openiJunto, lerContasOpeni, contasOpeni, contaValeNaData, transacoesOpeni, daOpeni, instanteDaOpeni, resyncEEsperar, type TxOpeni } from "./openi"
 import { MARCA } from "./conciliacao"
+import { asaasConfigurado } from "./asaas"
+import { extratoAsaas, saldoAsaas, daAsaas, sugestaoAsaas, diasAtras, CONTA_ASAAS, NOME_ASAAS } from "./asaasExtrato"
 import { clienteClaude, FALLBACK, MODELO } from "./claude"
 import type { LancamentoFinanceiro, KanbanCard } from "../types"
 import type { Configuracoes } from "../config"
 import { gravarCampos, mudarConfig } from "./configAtomica"
+import { aplicarSaldos, numeroDoSaldo, type SaldoLido, type SaldosDoBanco } from "./saldoBanco"
 
-export type ConfigPluggy = { itens?: { id: string; nome?: string }[]; dataCorte?: string; automatico?: boolean; documentosProprios?: string[] }
+export type ConfigPluggy = { itens?: { id: string; nome?: string; historico?: boolean }[]; dataCorte?: string; automatico?: boolean; documentosProprios?: string[] }
 export type StatusPluggy = {
-  em: string; contas: { id: string; nome: string; banco: string; saldo: number | null }[]; novas: number; erro?: string | null
+  em: string; contas: { id: string; nome: string; banco: string; saldo: number | null; historico?: boolean }[]; novas: number; erro?: string | null
   // Quando o BANCO mandou dados pela última vez (não quando o sistema perguntou) e por que parou, se parou
-  bancos?: { banco: string; atualizadoEm: string | null; parado: boolean; motivo: string | null }[]
+  bancos?: { banco: string; atualizadoEm: string | null; parado: boolean; motivo: string | null; historico?: boolean }[]
 }
 
 const agora = () => new Date().toISOString()
@@ -56,8 +59,19 @@ async function garantirContas(vistas: ContaVista[]) {
   })
 }
 
-type Ingestao = { ok: boolean; novas: number; erro?: string }
-async function ingerirOpeni(): Promise<Ingestao> {
+// porConta: o que entrou de novo em cada conta (pelo NOME da conta, nunca documento de cliente) e o instante da última transação lida.
+export type PorConta = { conta: string; novas: number; ultimaTransacao: string | null; atualizadoEm?: string | null }
+type Ingestao = { ok: boolean; novas: number; erro?: string; porConta?: PorConta[] }
+
+// Conta as linhas realmente novas (as que o upsert devolveu) por conta_nome
+function novasPorConta(linhas: { id?: unknown; conta_nome?: unknown }[], novasIds: Set<string>): Map<string, number> {
+  const m = new Map<string, number>()
+  for (const l of linhas) if (novasIds.has(String(l.id))) m.set(String(l.conta_nome ?? ""), (m.get(String(l.conta_nome ?? "")) ?? 0) + 1)
+  return m
+}
+const maior = (a: string | null, b: string) => (!a || b > a ? b : a)
+
+async function ingerirOpeni(opcoes: { atualizadoEm?: Map<string, string | null> } = {}): Promise<Ingestao> {
   if (!openiConfigurada()) return { ok: false, novas: 0, erro: "Openi não configurada (OPENI_API_KEY na Vercel)." }
   const contas = lerContasOpeni()
   if (!contas.length) return { ok: false, novas: 0, erro: "Nenhuma conta da Openi configurada (OPENI_CONTAS)." }
@@ -66,47 +80,190 @@ async function ingerirOpeni(): Promise<Ingestao> {
   let erro: string | null = null
   const linhas: Record<string, unknown>[] = []
   const vistas: ContaVista[] = []
+  const ultimas = new Map<string, string | null>()
   for (const c of contas) {
-    const t = await transacoesOpeni(c.item, c.conta)
+    if (contaHistorica(cfg.contas, cfg.contasDoBanco, c.conta, c.banco)) continue   // conta desativada: histórica, não lê mais
+    const nome = c.banco ? `${c.banco} · ${c.conta.slice(-4)}` : `Openi · ${c.conta.slice(-4)}`
+    let t: Awaited<ReturnType<typeof transacoesOpeni>>
+    try { t = await transacoesOpeni(c.item, c.conta, 50, desde) } catch { t = { ok: false, lista: [], erro: "Falha ao ler a Openi." } }
     if (!t.ok) { erro = t.erro ?? "Falha na Openi."; continue }
     if (c.banco) vistas.push({ conta_id: c.conta, banco: c.banco })
+    ultimas.set(nome, ultimas.get(nome) ?? null)
     for (const x of t.lista as TxOpeni[]) {
-      const m = daOpeni(x, c.conta, c.banco ? `${c.banco} · ${c.conta.slice(-4)}` : `Openi · ${c.conta.slice(-4)}`)
+      const m = daOpeni(x, c.conta, nome)
       if (!m || m.data < desde || !contaValeNaData(c, m.data)) continue
       linhas.push({ ...m, bruto: x })
+      ultimas.set(nome, maior(ultimas.get(nome) ?? null, instanteDaOpeni(x) || m.data))
     }
   }
-  let novas = 0
+  const novasIds = new Set<string>()
   for (let i = 0; i < linhas.length; i += 500) {
     const { data } = await supabase.from("banco_transacoes").upsert(linhas.slice(i, i + 500), { onConflict: "id", ignoreDuplicates: true }).select("id")
-    novas += (data ?? []).length
+    for (const r of (data ?? []) as { id: string }[]) novasIds.add(r.id)
   }
+  const novas = novasIds.size
+  const contagem = novasPorConta(linhas, novasIds)
+  const porConta = [...ultimas].map(([conta, ultimaTransacao]) => ({ conta, novas: contagem.get(conta) ?? 0, ultimaTransacao, atualizadoEm: opcoes.atualizadoEm?.get(conta) ?? null }))
   await garantirContas(vistas).catch(() => console.error("[openi] falha ao criar a conta de cadastro"))
-  return { ok: !erro, novas, erro: erro ?? undefined }
+  return { ok: !erro, novas, erro: erro ?? undefined, porConta }
+}
+
+// Extrato e saldo do Asaas (só leitura da API). Mesma regra da Openi: só insere o que ainda não existe ("asaas:<id>").
+// Falha aqui (chave ausente, erro do Asaas) nunca derruba as outras contas: o motivo vai para o status da aba Banco.
+async function guardarStatusAsaas(parte: { saldo?: number | null; motivo?: string | null; erro?: string | null; novas?: number }) {
+  const cfg = await lerConfig()
+  const s: StatusPluggy = cfg.pluggyStatus ?? { em: agora(), contas: [], novas: 0, erro: null }
+  const outrosErros = (s.erro ?? "").split(" | ").filter(e => e && !e.startsWith(`${NOME_ASAAS}:`))
+  const erros = [...outrosErros, ...(parte.erro ? [`${NOME_ASAAS}: ${parte.erro}`] : [])]
+  await salvarCampos({ pluggyStatus: {
+    ...s, erro: erros.join(" | ") || null,
+    contas: [...s.contas.filter(c => c.id !== CONTA_ASAAS), ...(parte.saldo !== undefined ? [{ id: CONTA_ASAAS, nome: NOME_ASAAS, banco: NOME_ASAAS, saldo: parte.saldo }] : [])],
+    bancos: [...(s.bancos ?? []).filter(b => b.banco !== NOME_ASAAS), { banco: NOME_ASAAS, atualizadoEm: parte.motivo || parte.erro ? null : agora(), parado: !!(parte.motivo || parte.erro), motivo: parte.motivo ?? parte.erro ?? null }],
+  } })
+}
+
+export async function ingerirAsaas(): Promise<Ingestao> {
+  try {
+    if (!asaasConfigurado()) { await guardarStatusAsaas({ motivo: "Asaas não configurado (ASAAS_API_KEY na Vercel)." }); return { ok: true, novas: 0 } }
+    const cfg = await lerConfig()
+    const desde = cfg.pluggy?.dataCorte ?? diasAtras(hojeSP(), 90)
+    const ext = await extratoAsaas(desde)
+    if (!ext.ok) { await guardarStatusAsaas({ erro: ext.erro }); return { ok: false, novas: 0, erro: `${NOME_ASAAS}: ${ext.erro}` } }
+    const saldo = await saldoAsaas()
+    const lidas = ext.lista.map(t => ({ t, m: daAsaas(t) })).filter((x): x is { t: typeof x.t; m: NonNullable<typeof x.m> } => !!x.m && x.m.data >= desde)
+    // Só olha a cobrança (para vincular) das que ainda não estão gravadas
+    const existentes = new Set<string>()
+    for (let i = 0; i < lidas.length; i += 200) {
+      const { data } = await supabase.from("banco_transacoes").select("id").in("id", lidas.slice(i, i + 200).map(x => x.m.id))
+      for (const r of (data ?? []) as { id: string }[]) existentes.add(r.id)
+    }
+    const linhas: Record<string, unknown>[] = []
+    let adiadas = 0
+    for (const { t, m } of lidas) {
+      if (existentes.has(m.id)) continue
+      const sg = await sugestaoAsaas(t, m)
+      if (sg === "falhou") { adiadas++; continue }
+      linhas.push({ ...m, bruto: t, ...(sg ? { sugestao: sg } : {}) })
+    }
+    let novas = 0
+    for (let i = 0; i < linhas.length; i += 500) {
+      const { data } = await supabase.from("banco_transacoes").upsert(linhas.slice(i, i + 500), { onConflict: "id", ignoreDuplicates: true }).select("id")
+      novas += (data ?? []).length
+    }
+    const ultimaAsaas = lidas.reduce<string | null>((a, x) => maior(a, x.m.data), null)
+    const erro = adiadas ? `${adiadas} cobrança(s) não puderam ser lidas no Asaas; entram na próxima sincronização.` : null
+    await guardarStatusAsaas({ saldo, erro, novas })
+    await garantirContas([{ conta_id: CONTA_ASAAS, banco: NOME_ASAAS }]).catch(() => console.error("[asaas] falha ao criar a conta de cadastro"))
+    return { ok: !erro, novas, erro: erro ? `${NOME_ASAAS}: ${erro}` : undefined, porConta: [{ conta: NOME_ASAAS, novas, ultimaTransacao: ultimaAsaas }] }
+  } catch (e) {
+    const erro = e instanceof Error ? e.message : "falha inesperada"
+    await guardarStatusAsaas({ erro }).catch(() => null)
+    return { ok: false, novas: 0, erro: `${NOME_ASAAS}: ${erro}` }
+  }
+}
+
+export type ResultadoSync = { ok: boolean; novas: number; sugeridas: number; restantes?: number; erro?: string; porConta?: PorConta[]; pedidoResync?: PedidoResync }
+export type PedidoResync = { pedido: boolean; concluido: boolean; lastSyncedAt: string | null; erro?: string }
+
+// Sincronização MANUAL (botão e porta): antes de ler, pede à Openi para buscar de novo no banco e espera pouco (cabe nos 60 s da rota).
+// Se o resync falhar ou estourar o tempo, a leitura ainda roda. Cron e webhook não chamam isso.
+async function resyncDaOpeni(): Promise<{ resync?: PedidoResync; atualizadoEm: Map<string, string | null> }> {
+  const atualizadoEm = new Map<string, string | null>()
+  if (!openiJunto()) return { atualizadoEm }
+  const cfg = await lerConfig()
+  const contas = lerContasOpeni().filter(c => !contaHistorica(cfg.contas, cfg.contasDoBanco, c.conta, c.banco))   // histórica não pede resync
+  const itens = [...new Set(contas.map(c => c.item))]
+  const rs = await Promise.all(itens.map(async it => [it, await resyncEEsperar(it).catch(() => ({ pedido: false, concluido: false, lastSyncedAt: null, erro: "Falha ao pedir o resync." }))] as const))
+  const porItem = new Map(rs)
+  for (const c of contas) atualizadoEm.set(c.banco ? `${c.banco} · ${c.conta.slice(-4)}` : `Openi · ${c.conta.slice(-4)}`, porItem.get(c.item)?.lastSyncedAt ?? null)
+  const todos = [...porItem.values()]
+  const erro = todos.map(r => r.erro).find(Boolean)
+  return { atualizadoEm, resync: { pedido: todos.some(r => r.pedido), concluido: todos.every(r => r.pedido && r.concluido), lastSyncedAt: todos.map(r => r.lastSyncedAt).filter((x): x is string => !!x).sort().pop() ?? null, ...(erro ? { erro } : {}) } }
+}
+
+// Roda uma fonte sem deixar a falha derrubar as outras
+async function isolar(nome: string, f: () => Promise<Ingestao>): Promise<Ingestao> {
+  try { return await f() } catch (e) { return { ok: false, novas: 0, erro: `${nome}: ${e instanceof Error ? e.message : "falha inesperada"}` } }
+}
+
+// Saldo do banco → conta de cadastro (campo só do servidor `saldosDoBanco`). Openi: uma leitura por item (só leitura, não é resync).
+// Pluggy e Asaas: o saldo que a sincronização já guardou em pluggyStatus. Sem saldo da API, o gravado fica. Nunca lança.
+export async function atualizarSaldosDoBanco(): Promise<Ingestao> {
+  try {
+    const cfg = await lerConfig()
+    const lidos: SaldoLido[] = []
+    if (openiJunto()) {
+      const porItem = new Map<string, typeof contas>()
+      const contas = lerContasOpeni().filter(c => !contaHistorica(cfg.contas, cfg.contasDoBanco, c.conta, c.banco))
+      for (const c of contas) porItem.set(c.item, [...(porItem.get(c.item) ?? []), c])
+      for (const [item, cs] of porItem) {
+        const r = await contasOpeni(item).catch(() => null)
+        if (!r?.ok) continue
+        const d = (r.dados as { data?: unknown } | null)?.data
+        const lista = (Array.isArray(d) ? d : (d as { accounts?: unknown[]; items?: unknown[] } | undefined)?.accounts ?? (d as { items?: unknown[] } | undefined)?.items ?? []) as { id?: string; currentBalance?: unknown; updatedAt?: unknown }[]
+        for (const c of cs) {
+          const a = lista.find(x => x?.id === c.conta)
+          const saldo = numeroDoSaldo(a?.currentBalance)
+          if (saldo == null) continue
+          const up = typeof a?.updatedAt === "string" && !Number.isNaN(new Date(a.updatedAt).getTime()) ? new Date(a.updatedAt).toISOString() : agora()
+          lidos.push({ contaId: c.conta, banco: c.banco, fonte: "openi", saldo, em: up })
+        }
+      }
+    }
+    const st = cfg.pluggyStatus
+    for (const c of st?.contas ?? []) {
+      const saldo = numeroDoSaldo(c.saldo)
+      if (c.historico || saldo == null) continue
+      lidos.push({ contaId: c.id, banco: c.banco, fonte: c.id === CONTA_ASAAS ? "asaas" : "pluggy", saldo, em: c.id === CONTA_ASAAS ? agora() : st?.em ?? agora() })
+    }
+    if (!lidos.length) return { ok: true, novas: 0 }
+    await mudarConfig((d: Record<string, unknown> & { contas?: { id: string; banco: string; ativa?: boolean }[]; contasDoBanco?: ContasDoBanco; saldosDoBanco?: SaldosDoBanco }) => {
+      const novo = aplicarSaldos(d.saldosDoBanco, lidos, d.contas, d.contasDoBanco)
+      return JSON.stringify(novo) === JSON.stringify(d.saldosDoBanco ?? {}) ? null : { saldosDoBanco: novo }
+    })
+    return { ok: true, novas: 0 }
+  } catch (e) {
+    return { ok: false, novas: 0, erro: `Saldo: ${e instanceof Error ? e.message : "falha inesperada"}` }
+  }
 }
 
 export async function sincronizarOpeni(): Promise<{ ok: boolean; novas: number; sugeridas: number; restantes?: number; erro?: string }> {
   if (!openiConfigurada() || !lerContasOpeni().length) return { ...(await ingerirOpeni()), sugeridas: 0 }   // só devolve o erro de configuração
   const r = await ingerirOpeni()
+  const a = await ingerirAsaas()
+  await isolar("Saldo", atualizarSaldosDoBanco)
   const s = await sugerirPendentes(40_000)
-  return { ...r, sugeridas: s.feitas, restantes: s.restantes }
+  return { ...r, novas: r.novas + a.novas, erro: [r.erro, a.erro].filter(Boolean).join(" | ") || undefined, ok: r.ok && a.ok, sugeridas: s.feitas, restantes: s.restantes }
 }
 
 // Pluggy e Openi juntas: a Pluggy segue no que está configurado; a Openi entra quando OPENI_API_KEY e OPENI_CONTAS existem
 // (mesmo com bankFeedSource em pluggy). bankFeedSource = 'openi' continua desligando a Pluggy.
-export async function sincronizar(): Promise<{ ok: boolean; novas: number; sugeridas: number; restantes?: number; erro?: string }> {
-  if (fonteDoExtrato((await lerConfig()).bankFeedSource) === "openi") return sincronizarOpeni()
-  if (!openiJunto()) return sincronizarPluggy()
-  const p = await sincronizarPluggy(false)
-  const o = await ingerirOpeni()
-  const s = await sugerirPendentes(40_000)
-  // Pluggy sem configuração não é erro quando a Openi está ligada
-  const erroP = p.semConfig ? undefined : p.erro
-  const erro = [erroP, o.erro].filter(Boolean).join(" | ") || undefined
-  return { ok: !erro, novas: p.novas + o.novas, sugeridas: s.feitas, restantes: s.restantes, erro }
+// manual: pede o resync à Openi antes de ler e devolve o detalhe por conta (porConta, pedidoResync).
+export async function sincronizar(opcoes: { manual?: boolean } = {}): Promise<ResultadoSync> {
+  const manual = !!opcoes.manual
+  const prazoSugestoes = manual ? 12_000 : 40_000
+  const soOpeni = fonteDoExtrato((await lerConfig()).bankFeedSource) === "openi"
+  const rs = manual ? await resyncDaOpeni() : { resync: undefined, atualizadoEm: new Map<string, string | null>() }
+  if (soOpeni) {
+    const o = await isolar("Openi", () => ingerirOpeni({ atualizadoEm: rs.atualizadoEm }))
+    const a = await isolar(NOME_ASAAS, ingerirAsaas)
+    await isolar("Saldo", atualizarSaldosDoBanco)
+    const s = !openiJunto() ? { feitas: 0, restantes: 0 } : await sugerirPendentes(prazoSugestoes).catch(() => ({ feitas: 0, restantes: 0 }))
+    const erro = [o.erro, a.erro].filter(Boolean).join(" | ") || undefined
+    return { ok: !erro, novas: o.novas + a.novas, sugeridas: s.feitas, restantes: s.restantes, erro, porConta: [...(o.porConta ?? []), ...(a.porConta ?? [])], ...(rs.resync ? { pedidoResync: rs.resync } : {}) }
+  }
+  const p = await sincronizarPluggy(false).catch((e): Awaited<ReturnType<typeof sincronizarPluggy>> => ({ ok: false, novas: 0, sugeridas: 0, erro: `Pluggy: ${e instanceof Error ? e.message : "falha inesperada"}` }))
+  const o = openiJunto() ? await isolar("Openi", () => ingerirOpeni({ atualizadoEm: rs.atualizadoEm })) : { ok: true, novas: 0, erro: undefined as string | undefined, porConta: undefined }
+  const a = await isolar(NOME_ASAAS, ingerirAsaas)   // depois da Pluggy: ela regrava o status e o Asaas entra nele
+  await isolar("Saldo", atualizarSaldosDoBanco)
+  const s = await sugerirPendentes(prazoSugestoes).catch(() => ({ feitas: 0, restantes: 0 }))
+  // Pluggy sem configuração não é erro quando a Openi ou o Asaas estão ligados
+  const erroP = p.semConfig && (openiJunto() || asaasConfigurado()) ? undefined : p.erro
+  const erro = [erroP, o.erro, a.erro].filter(Boolean).join(" | ") || undefined
+  return { ok: !erro, novas: p.novas + o.novas + a.novas, sugeridas: s.feitas, restantes: s.restantes, erro, porConta: [...(p.porConta ?? []), ...(o.porConta ?? []), ...(a.porConta ?? [])], ...(rs.resync ? { pedidoResync: rs.resync } : {}) }
 }
 
-async function sincronizarPluggy(sugerirAgora = true): Promise<{ ok: boolean; novas: number; sugeridas: number; restantes?: number; erro?: string; semConfig?: boolean }> {
+async function sincronizarPluggy(sugerirAgora = true): Promise<{ ok: boolean; novas: number; sugeridas: number; restantes?: number; erro?: string; semConfig?: boolean; porConta?: PorConta[] }> {
   if (!pluggyConfigurada()) return { ok: false, novas: 0, sugeridas: 0, erro: "Pluggy não configurada (chaves na Vercel).", semConfig: true }
   const cfg = await lerConfig()
   const conf = cfg.pluggy ?? {}
@@ -116,10 +273,21 @@ async function sincronizarPluggy(sugerirAgora = true): Promise<{ ok: boolean; no
   const vistas: ContaVista[] = []
 
   // Pede à Pluggy para buscar no banco de novo (o que chegar depois entra na próxima sincronização, em poucos minutos)
-  const pedidos = await Promise.all(itens.map(it => atualizarItem(it.id).catch(() => ({ ok: false, erro: "Sem conexão com a Pluggy." }))))
+  // Item histórico (conta de cadastro desativada): não pede resync, não lê contas nem transações e não gera aviso de "parado".
+  const historico = itens.map(it => itemHistorico(it, cfg.contas, cfg.contasDoBanco, cfg.pluggyStatus?.contas.map(c => ({ id: c.id, banco: c.banco }))))
+  const pedidos = await Promise.all(itens.map((it, i) => historico[i] ? Promise.resolve({ ok: true } as { ok: boolean; erro?: string }) : atualizarItem(it.id).catch(() => ({ ok: false, erro: "Sem conexão com a Pluggy." }))))
   const status: StatusPluggy = { em: agora(), contas: [], novas: 0, erro: null, bancos: [] }
   const linhas: Record<string, unknown>[] = []
+  const ultimasP = new Map<string, string | null>()
   for (const [i, it] of itens.entries()) {
+    if (historico[i]) {
+      // Fica o último saldo e a última atualização conhecidos, marcados como histórico
+      const banco = it.nome || "Banco"
+      const antes = cfg.pluggyStatus?.bancos?.find(b => b.banco === banco)
+      status.bancos!.push({ banco, atualizadoEm: antes?.atualizadoEm ?? null, parado: false, motivo: null, historico: true })
+      status.contas.push(...(cfg.pluggyStatus?.contas ?? []).filter(c => c.banco === banco).map(c => ({ ...c, historico: true })))
+      continue
+    }
     const info = await itemPluggy(it.id)
     const banco = it.nome || info.dados?.connector?.name || "Banco"
     const atualizadoEm = info.dados?.lastUpdatedAt ?? null
@@ -131,27 +299,33 @@ async function sincronizarPluggy(sugerirAgora = true): Promise<{ ok: boolean; no
     for (const c of (r.dados?.results ?? []).filter((c: ContaPluggy) => c.type === "BANK")) {
       status.contas.push({ id: c.id, nome: `${banco}${c.number ? ` · ${c.number}` : ""}`, banco, saldo: c.balance ?? null })
       vistas.push({ conta_id: c.id, banco })
+      const nomeConta = `${banco}${c.number ? ` · ${c.number}` : ""}`
       const t = await transacoes<TxPluggy>(c.id, desde)
       if (!t.ok) { status.erro = `${banco}: ${t.erro}`; continue }
+      ultimasP.set(nomeConta, ultimasP.get(nomeConta) ?? null)
       for (const x of t.lista) {
-        const m = daPluggy(x, `${banco}${c.number ? ` · ${c.number}` : ""}`)
+        const m = daPluggy(x, nomeConta)
         if (m.data < desde) continue   // antes da data de corte: o que é manual fica como está
         linhas.push({ ...m, bruto: x })
+        ultimasP.set(nomeConta, maior(ultimasP.get(nomeConta) ?? null, m.data))
       }
     }
   }
   // Só as novas (as que já existem guardam estado, sugestão e histórico)
-  let novas = 0
+  const novasIds = new Set<string>()
   for (let i = 0; i < linhas.length; i += 500) {
     const { data } = await supabase.from("banco_transacoes").upsert(linhas.slice(i, i + 500), { onConflict: "id", ignoreDuplicates: true }).select("id")
-    novas += (data ?? []).length
+    for (const r of (data ?? []) as { id: string }[]) novasIds.add(r.id)
   }
+  const novas = novasIds.size
+  const contagemP = novasPorConta(linhas, novasIds)
+  const porConta = [...ultimasP].map(([conta, ultimaTransacao]) => ({ conta, novas: contagemP.get(conta) ?? 0, ultimaTransacao }))
   status.novas = novas
   await salvarCampos({ pluggyStatus: status })
   await garantirContas(vistas).catch(() => console.error("[pluggy] falha ao criar a conta de cadastro"))
-  if (!sugerirAgora) return { ok: !status.erro, novas, sugeridas: 0, erro: status.erro ?? undefined }
+  if (!sugerirAgora) return { ok: !status.erro, novas, sugeridas: 0, erro: status.erro ?? undefined, porConta }
   const s = await sugerirPendentes(40_000)
-  return { ok: !status.erro, novas, sugeridas: s.feitas, restantes: s.restantes, erro: status.erro ?? undefined }
+  return { ok: !status.erro, novas, sugeridas: s.feitas, restantes: s.restantes, erro: status.erro ?? undefined, porConta }
 }
 
 // ── Sugestões para as pendentes sem sugestão ─────────────────────────────────
@@ -305,7 +479,7 @@ export async function sugerirPendentes(prazoMs = 45_000): Promise<{ feitas: numb
   for (const x of porRegra) {
     const sg = x.sugestao, tx = lista.find(t => t.id === x.id)!
     const daRegra = (sg.acao === "criar" && sg.origem === "regra") || (sg.acao === "ignorar" && regraDaTx(cfg.regrasBanco ?? [], tx)?.acao === "ignorar")
-    const semDuvida = sg.acao === "vincular" || sg.acao === "atualizar" || sg.acao === "ignorar" || (sg.acao === "criar" && sg.origem !== "ia")
+    const semDuvida = sg.acao === "vincular" || sg.acao === "atualizar" || sg.acao === "ignorar" || (sg.acao === "criar" && sg.origem !== "ia" && !tx.id.startsWith("asaas:"))   // taxa do Asaas: só sugestão, nunca lançamento automático
     const jaLancado = sg.acao === "vincular" || sg.acao === "atualizar" || (sg.acao === "ignorar" && sg.motivo.startsWith(FOI_E_VOLTOU))   // sempre: só liga ao que você já lançou / foi e voltou
     if (jaLancado || (cfg.pluggy?.automatico && semDuvida) || (daRegra && regraConfiavel(regraDaTx(cfg.regrasBanco ?? [], tx))))
       await aplicar(x.id, { ...sg, automatico: true } as Decisao).catch(() => null)

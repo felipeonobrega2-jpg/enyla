@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { motivoReativacao, tentouHaPouco, horarioDeReativacao, travaDaReativacao, textoAvisoReativacao } from "../app/lib/reativacao"
+import { digitalForaDaFila } from "../app/lib/reativacao"
 import { valoresEmReais } from "../app/lib/agenteLeads"
 
 const AGORA = new Date("2026-11-05T15:00:00Z").getTime()
@@ -102,4 +103,18 @@ it("aviso de resposta à retomada traz quem, o que disse e o link", () => {
   expect(t).toContain("Respondeu à retomada")
   expect(t).toContain("Fulano")
   expect(t).toContain("wa.me/5511999999999")
+})
+
+describe("digitalForaDaFila", () => {
+  it("etiqueta Digital fica fora", () => expect(digitalForaDaFila({ etiquetas: ["Digital", "ICP"] }, null, null)).toBe(true))
+  it("perfil pequeno do agente fica fora", () => expect(digitalForaDaFila({ etiquetas: ["ICP"] }, "pequeno", null)).toBe(true))
+  it("pedido pendente fica fora", () => expect(digitalForaDaFila({ etiquetas: [] }, null, { id: "p" })).toBe(true))
+  it("ICP/sem sinal fica na fila (Offset)", () => {
+    expect(digitalForaDaFila({ etiquetas: ["ICP"] }, "icp", null)).toBe(false)
+    expect(digitalForaDaFila({ etiquetas: null }, undefined, null)).toBe(false)
+  })
+  it("com linhas offset+digital o Digital volta", () => {
+    expect(digitalForaDaFila({ etiquetas: ["Digital"] }, null, null, ["offset", "digital"])).toBe(false)
+    expect(digitalForaDaFila({ etiquetas: ["Digital"] }, null, null, ["offset"])).toBe(true)
+  })
 })

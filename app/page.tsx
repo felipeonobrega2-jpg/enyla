@@ -5,7 +5,7 @@ import { unpackTerceirizado } from "./lib/kanbanUnpack"
 import { idsNeutros } from "./lib/financeiro"
 import { gravarPerda, podeExcluirDefinitivo } from "./lib/perdido"
 import React, { useState, useCallback, useEffect, useRef, useMemo } from "react"
-import { Layers, ShoppingBag, Ruler, Calculator, Check, Factory, LayoutDashboard, FileText, Package, Users, Wallet, BarChart3, Handshake, Megaphone, MessageCircle, Box, Lightbulb, Truck, Gauge, Printer , Scissors, Building2, ShieldCheck, Pin } from "lucide-react"
+import { CalendarDays, Layers, ShoppingBag, Ruler, Calculator, Check, Factory, LayoutDashboard, FileText, Package, Users, Wallet, BarChart3, Handshake, Megaphone, MessageCircle, Box, Lightbulb, Truck, Gauge, Printer , Scissors, Building2, ShieldCheck, Pin } from "lucide-react"
 import { IdeiasView } from "./components/IdeiasView"
 import { EscritorioView } from "./components/EscritorioView"
 import { PendenciasFelipeView } from "./components/PendenciasFelipeView"
@@ -76,6 +76,7 @@ import { QuantidadesSugeridas } from "./components/QuantidadesSugeridas"
 import { candidatas, sugerirQuantidades, type SugestaoQtd } from "./lib/sugerirQuantidades"
 import FormaView from "./FormaView"
 import FormaBubble from "./components/FormaBubble"
+import { TarefasBubble } from "./components/TarefasBubble"
 import { brl, num } from "./utils"
 import { mensagemProposta, mensagemLote } from "./lib/mensagemProposta"
 import { FormSection, Label, NumberInput, Section, TH, TabelaRow, AnaliseEstrategica, EmptyState } from "./components/ui"
@@ -108,6 +109,7 @@ import { parseDXF, DXFResult, caixaDoDxf } from "./lib/dxf"
 import { nomeDoDesenho, facasParaPedido, type FacaSugerida, type Desenho } from "./lib/biblioteca"
 import type { DXFGeo } from "./LayoutChapaVisual"
 import { CondicaoPagamentoCampo } from "./components/CondicaoPagamentoCampo"
+import { CalendarioView } from "./components/CalendarioView"
 import { textoCondicao } from "./lib/condicaoPagamento"
 
 const FORM_INICIAL: FormData = {
@@ -184,7 +186,7 @@ function NavGroup({ label }: { label: string }) {
 // ─── App ─────────────────────────────────────────────────────────────────────
 const urlDaAba = (v: string) => { const q = new URLSearchParams(window.location.search); q.set("aba", v); return `${window.location.pathname}?${q.toString()}${window.location.hash}` }
 // Telas do sistema (a aba fica na URL, ?aba=..., para o voltar/avançar do navegador andar entre elas)
-const VIEWS: string[] = ["orcamento","orcamentos","historico","clientes","forma","config","dashboard","parceiros","financeiro","conquistas","terceirizados","pedidos","meta","whatsapp","fornecedores","painel","ideias","entregas","gastos","digital","cx-pedidos","cx-chapas","cx-facas","cx-custos","biblioteca","escritorio","dados","pendencias-felipe"]
+const VIEWS: string[] = ["orcamento","orcamentos","historico","clientes","forma","config","dashboard","parceiros","financeiro","conquistas","terceirizados","pedidos","meta","whatsapp","fornecedores","painel","ideias","entregas","gastos","digital","cx-pedidos","cx-chapas","cx-facas","cx-custos","biblioteca","escritorio","dados","pendencias-felipe","calendario"]
 
 export default function Home() {
   const [form, setForm]       = useState<FormData>(FORM_INICIAL)
@@ -208,7 +210,7 @@ export default function Home() {
   const [editandoHistorico, setEditandoHistorico] = useState<string | null>(null)
   const [kanban, setKanban]   = useState<KanbanCard[]>([])
   const [contador, setContador] = useState<number>(0)
-  const [view, setView]       = useState<"orcamento" | "orcamentos" | "historico" | "clientes" | "forma" | "config" | "dashboard" | "parceiros" | "financeiro" | "conquistas" | "terceirizados" | "pedidos" | "meta" | "whatsapp" | "fornecedores" | "painel" | "ideias" | "entregas" | "gastos" | "digital" | "cx-pedidos" | "cx-chapas" | "cx-facas" | "cx-custos" | "biblioteca" | "escritorio" | "dados" | "pendencias-felipe">("painel")
+  const [view, setView]       = useState<"orcamento" | "orcamentos" | "historico" | "clientes" | "forma" | "config" | "dashboard" | "parceiros" | "financeiro" | "conquistas" | "terceirizados" | "pedidos" | "meta" | "whatsapp" | "fornecedores" | "painel" | "ideias" | "entregas" | "gastos" | "digital" | "cx-pedidos" | "cx-chapas" | "cx-facas" | "cx-custos" | "biblioteca" | "escritorio" | "dados" | "pendencias-felipe" | "calendario">("painel")
   const viewRef = useRef(view)
   const [perfilClienteExterno, setPerfilClienteExterno] = useState<string | null>(null)
   const [config, setConfig]   = useState<Configuracoes>(CONFIG_PADRAO)
@@ -953,40 +955,69 @@ export default function Home() {
     }).catch(() => {})
   }
 
+  // Repetir um pedido: cria um orçamento NOVO igual (número novo, mesmo orçamento salvo), em Orçamentos.
+  // 02/12/2026: o botão criava uma cópia por clique com o MESMO número (o Felipe clicou 11 vezes sem ver o que fazia)
+  // e número repetido quebra a página de aprovação e o rastreio. Agora pergunta antes, uma cópia por vez, número novo.
+  const copiandoRef = useRef(false)
   async function copiarPedido(entry: OrderEntry) {
-    const agora = new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })
-    const copias: KanbanCard[] = entry.cards.map(c => ({
-      ...c,
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      coluna: 0,
-      data: agora,
-      dataFechamento: undefined,
-      dataEntregaPrevista: undefined,
-      dataEntregaReal: undefined,
-      prazoRecebimentoInterno: undefined,
-      loteId: undefined,
-      loteNumero: undefined,
-      prazos: undefined,
-      motivoPerdido: undefined,
-    }))
+    if (copiandoRef.current || !entry.cards.length) return
+    const nomes = [...new Set(entry.cards.map(c => c.numero))].join(", ")
+    if (!window.confirm(`Criar um orçamento novo igual a ${nomes} (${entry.cards[0].nomeCliente})?\n\nEle vai para Orçamentos com número novo, para você ajustar e enviar. O pedido original não muda.`)) return
+    copiandoRef.current = true
+    try {
+      const agora = new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      const copias: KanbanCard[] = []
+      for (const c of entry.cards) {
+        // Número reservado no servidor, como num orçamento novo
+        const r = await fetch("/api/historico/numero", { method: "POST" }).catch(() => null)
+        const j = r?.ok ? await r.json().catch(() => null) as { numero?: string; contador?: number } | null : null
+        if (!j?.numero) { showToast("Não consegui reservar o número do orçamento agora. Nada foi copiado: tente de novo."); return }
+        if (j.contador) setContador(j.contador)
+        // O orçamento salvo (proposta, PDF, aprovação) vai junto com o número novo
+        const hist = historico.find(h => h.numero === c.numero)
+        if (hist) {
+          const item = { form: { ...hist.form }, calculo: hist.calculo, data: new Date().toLocaleString("pt-BR"), numero: j.numero }
+          setHistorico(prev => [item, ...prev])
+          await fetch("/api/historico", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(item) }).catch(() => {})
+        }
+        copias.push({
+          ...c,
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          numero: j.numero,
+          coluna: 0,
+          data: agora,
+          dataFechamento: undefined,
+          dataEntregaPrevista: undefined,
+          dataEntregaReal: undefined,
+          prazoRecebimentoInterno: undefined,
+          loteId: undefined,
+          loteNumero: undefined,
+          prazos: undefined,
+          motivoPerdido: undefined,
+        })
+      }
 
-    // Se era um lote com mais de 1 card, criar novo lote e associar as cópias
-    if (entry.tipo === "lote" && copias.length > 1) {
-      try {
-        const lote = await criarLote(copias[0].nomeCliente)
-        copias.forEach(c => { c.loteId = lote.id; c.loteNumero = lote.numero })
-      } catch { /* continua sem lote se falhar */ }
+      // Se era um lote com mais de 1 card, criar novo lote e associar as cópias
+      if (entry.tipo === "lote" && copias.length > 1) {
+        try {
+          const lote = await criarLote(copias[0].nomeCliente)
+          copias.forEach(c => { c.loteId = lote.id; c.loteNumero = lote.numero })
+        } catch { /* continua sem lote se falhar */ }
+      }
+
+      setKanban(prev => [...copias, ...prev])
+      await Promise.all(copias.map(c =>
+        fetch("/api/kanban", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(c),
+        }).catch(() => {})
+      ))
+      showToast(`Orçamento ${copias.map(c => c.numero).join(", ")} criado em Orçamentos.`)
+      navigate("orcamentos")
+    } finally {
+      copiandoRef.current = false
     }
-
-    setKanban(prev => [...copias, ...prev])
-    await Promise.all(copias.map(c =>
-      fetch("/api/kanban", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(c),
-      }).catch(() => {})
-    ))
-    showToast(`${copias.length === 1 ? "Pedido copiado" : `${copias.length} cards copiados`} para Orçamentos.`)
   }
 
   async function salvarDataFechamento(cardId: string, date: string) {
@@ -1895,6 +1926,8 @@ export default function Home() {
           </>) : (<>
           <NavItem active={view === "painel"} onClick={() => navigate("painel")} label="Painel"
             icon={<LayoutDashboard className="w-4 h-4" strokeWidth={1.8} />} />
+          <NavItem active={view === "calendario"} onClick={() => navigate("calendario")} label="Calendário"
+            icon={<CalendarDays className="w-4 h-4" strokeWidth={1.8} />} />
 
           <NavGroup label="Vendas" />
           <NavItem active={view === "orcamentos" || view === "historico" || view === "orcamento"} onClick={() => navigate("orcamentos")} label="Orçamentos"
@@ -3062,6 +3095,8 @@ export default function Home() {
                 ltvPorCampanha={ltvPorCampanha}
                 margemPorCampanha={margemPorCampanha}
               />
+          ) : view === "calendario" ? (
+            <CalendarioView kanban={kanban} lancamentos={lancamentosOffset} config={config} onAbrirCard={abrirDetalheCard} />
           ) : view === "entregas" ? (
             <EntregasView key={entregasPrefill ? JSON.stringify(entregasPrefill) : "entregas"} config={config} kanban={kanban} lancamentos={lancamentosOffset} clientes={clientes} isDark={isDark}
               prefill={entregasPrefill}
@@ -3613,7 +3648,7 @@ export default function Home() {
 
       {/* ── Forma — assistente flutuante ────────────────────────────────────── */}
       {/* Na tela do WhatsApp o botão flutuante cobriria o "enviar" */}
-      {view !== "whatsapp" && <FormaBubble apiKey={config.apiKey} />}
+      {view !== "whatsapp" && <FormaBubble apiKey={config.apiKey} acima={<TarefasBubble />} />}
       <AvisoWhatsapp oculto={view === "whatsapp"} onContagem={setWhatsPendentes}
         onAbrir={jid => { setWhatsAbrir({ jid, vez: Date.now() }); navigate("whatsapp") }}
         onOrcamento={orcamentoDaConversa} />

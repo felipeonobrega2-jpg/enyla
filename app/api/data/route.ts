@@ -1,6 +1,7 @@
 import { lerConfigLinha } from "../../lib/configAtomica"
 import { NextResponse } from "next/server"
 import { supabase } from "@/app/lib/supabase"
+import { lerTodosLancamentos } from "@/app/lib/lancamentosServidor"
 import { defaultConfig } from "@/app/config"
 
 export async function GET() {
@@ -14,7 +15,8 @@ export async function GET() {
       supabase.from("Contador").select("*"),
       supabase.from("Parceiro").select("*").order("nome"),
       supabase.from("NegocioParceiro").select("*").order("criadoEm", { ascending: false }),
-      supabase.from("LancamentoFinanceiro").select("*").order("dataVencimento", { ascending: false }),
+      // Estornado/desativado pelo CFO fica no livro, mas não conta como pago, a receber nem gasto
+      lerTodosLancamentos({ filtros: q => q.is("estornadoEm", null) }),
       supabase.from("Lote").select("*").order("criadoEm", { ascending: false }),
     ])
 
@@ -29,7 +31,7 @@ export async function GET() {
       config:          (({ groqKey, geminiKey, ...c }) => ({ ...c, groqConfigurado: !!groqKey, geminiConfigurado: !!geminiKey }))((config.data?.data ?? defaultConfig) as Record<string, unknown>),
       parceiros:       parceiros.data ?? [],
       negocios:        negocios.data ?? [],
-      lancamentos:     lancamentos.data ?? [],
+      lancamentos,
       lotes:           lotes.data ?? [],
     })
   } catch (e: unknown) {
