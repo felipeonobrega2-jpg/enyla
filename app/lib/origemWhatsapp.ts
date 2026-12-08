@@ -10,6 +10,7 @@ export type Entrada = { frase: string; canal: "anuncio" | "site" | "instagram" }
 export const ENTRADAS_PADRAO: Entrada[] = [
   { frase: "gostaria se saber mais sobre as caixinhas", canal: "anuncio" },
   { frase: "posso encomendar", canal: "anuncio" },
+  { frase: "vi o anuncio de caixas de perfume", canal: "anuncio" },   // campanha (ENYLA) - TESTE OFFSET VOLUME dez26
   { frase: "gostaria de solicitar um orcamento", canal: "site" },
 ]
 
