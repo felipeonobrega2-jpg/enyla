@@ -162,7 +162,7 @@ window.fetch = async (url: RequestInfo | URL, o?: RequestInit) => {
     ]))
   }
   if (u.startsWith("/api/pendencias")) {
-    return new Response(JSON.stringify({ pendencias: pendencias({ env: { asaas: false, pluggy: true, lalamoveProducao: false, cronSecret: false }, pluggyItens: 1, metaSaldo: 0.49, metaDiasRestantes: 0, metaTokenExpira: "2026-12-31T00:00:00Z", metaTokenTipo: "usuario", iaRecargaEm: new Date().toISOString(), iaDiasRestantes: 11, designer: false, villa: false, videos: 0, feitos: {} }) }))
+    return new Response(JSON.stringify({ pendencias: pendencias({ env: { asaas: false, lalamoveProducao: false, cronSecret: false }, bancosConectados: 1, metaSaldo: 0.49, metaDiasRestantes: 0, metaTokenExpira: "2026-12-31T00:00:00Z", metaTokenTipo: "usuario", iaRecargaEm: new Date().toISOString(), iaDiasRestantes: 11, designer: false, villa: false, videos: 0, feitos: {} }) }))
   }
   if (u.startsWith("/api/midia")) return new Response(JSON.stringify({ midia: [
     { id: "m1", url: "#", mime: "video/mp4", nome: "v1.mp4", descricao: "Caixa rígida preta sendo montada", tipo: "video", em: "2026-11-07", usos: 4, ativo: true },

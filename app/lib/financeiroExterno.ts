@@ -14,7 +14,8 @@ import { financeiroDoAndar } from "./financeiroAndar"
 import { saldoInformado } from "./caixa"
 import { compararPedidos } from "./calibragem"
 import { pendencias } from "./pendenciasDono"
-import { itensAtivosPluggy } from "./banco"
+import { bancosConectados } from "./bancosConectados"
+import { lerContasOpeni, openiConfigurada } from "./openi"
 import { recebiveisDigitais, consultaAsaas, vinculosDoBanco, type PedidoReceber } from "./digitalReceber"
 import type { StatusPluggy } from "./bancoServidor"
 import type { Rodada } from "./rateioRodada"
@@ -173,8 +174,8 @@ async function depende(d: Dados) {
   let g: Awaited<ReturnType<typeof import("./gastosServidor").gastosAtuais>> | null = null
   try { g = await (await import("./gastosServidor")).gastosAtuais() } catch { g = null }
   const lista = pendencias({
-    env: { asaas: !!process.env.ASAAS_API_KEY, pluggy: !!(process.env.PLUGGY_CLIENT_ID && process.env.PLUGGY_CLIENT_SECRET), lalamoveProducao: false, cronSecret: false },
-    pluggyItens: itensAtivosPluggy(c),
+    env: { asaas: !!process.env.ASAAS_API_KEY, lalamoveProducao: false, cronSecret: false },
+    bancosConectados: bancosConectados(c, lerContasOpeni(), { pluggy: !!(process.env.PLUGGY_CLIENT_ID && process.env.PLUGGY_CLIENT_SECRET), openi: openiConfigurada() }),
     metaSaldo: g?.meta?.restante ?? null, metaDiasRestantes: g?.meta?.diasRestantes ?? null, metaTokenExpira: null, metaTokenTipo: null,
     iaRecargaEm: c.gastosCfg?.recargaIA?.em ?? null, iaDiasRestantes: g?.ia?.diasRestantes ?? null,
     designer: false, villa: false, videos: 0, feitos: c.pendenciasDono ?? {},
