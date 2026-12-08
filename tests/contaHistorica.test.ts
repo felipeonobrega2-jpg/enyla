@@ -32,6 +32,8 @@ import { itemHistorico, contaHistorica, itensAtivosPluggy } from "@/app/lib/banc
 
 const velho = "2026-11-27T10:00:00.000Z"
 beforeEach(() => {
+  // Na Vercel o build tem as chaves reais no ambiente: sem isto o sync manual pediria resync à Openi e esperaria até 25 s.
+  for (const k of ["OPENI_API_KEY", "OPENI_CONTAS", "ASAAS_API_KEY"]) vi.stubEnv(k, "")
   est.atualizar = []; est.contasLidas = []; est.txLidas = []; est.salvo = {}
   est.cfg = {
     pluggy: { itens: [{ id: "it-santander", nome: "Santander" }, { id: "it-itau", nome: "Itaú" }], dataCorte: "2026-11-10" },
