@@ -100,7 +100,7 @@ export function PainelView({
   const vendas = vendasDoPeriodo(pedidos, lancamentos, periodo)
   const neutras = React.useMemo(() => idsNeutros(config?.categoriasReceita, config?.categoriasDespesa), [config?.categoriasReceita, config?.categoriasDespesa])
   const entradasNaoReceita = React.useMemo(() => idsEntradaNaoReceita(config?.categoriasReceita), [config?.categoriasReceita])
-  const caixa = caixaDoPeriodo(semNeutras(lancamentos, neutras), periodo, hoje, entradasNaoReceita)
+  const caixa = caixaDoPeriodo(semNeutras(lancamentos, neutras), periodo, hoje, entradasNaoReceita, pedidos)
   const orcs = orcamentosDoPeriodo(kanban, periodo)
   const conv = conversao(orcs)
   const pipe = pipelineComercial(kanban)

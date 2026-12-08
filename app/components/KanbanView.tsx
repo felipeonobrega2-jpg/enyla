@@ -7,6 +7,7 @@ import { KanbanCard, KanbanOpcao, Lote, LancamentoFinanceiro, NegocioParceiro, S
 import { brl, num } from "../utils"
 import { COL_COLORS } from "./kanban-colors"
 import { motivoValido } from "../lib/perdido"
+import { MARCA_LINK_PIX } from "../lib/receberTeto"
 import { MOTIVOS_PERDA, CategoriaPerda, textoMotivo } from "../lib/coleta"
 
 // HOT é renderizado entre col 0 e col 1, mas usa índice 11 para não deslocar os existentes no DB
@@ -61,6 +62,7 @@ function PixEmitModal({ card, loteTotal, onClose, onAddLancamento }: {
       loteNumero:     card.loteNumero,
       nomeCliente:    card.nomeCliente,
       categoria:      "pix_link",
+      obs:            MARCA_LINK_PIX,
       formaPagamento: "pix",
       criadoEm:       new Date().toISOString(),
     }
@@ -69,8 +71,11 @@ function PixEmitModal({ card, loteTotal, onClose, onAddLancamento }: {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(lanc),
-    }).catch(() => {})
-    onAddLancamento?.(lanc)
+    })
+      .then(r => r.json())
+      // O link sai sempre; só entra no a receber se o pedido está fechado (e dentro do saldo)
+      .then(j => { if (j?.ok && !j.ignorado) onAddLancamento?.(j.saved?.[0] ?? lanc) })
+      .catch(() => {})
 
     navigator.clipboard.writeText(url).then(() => {
       setCopied(true)
