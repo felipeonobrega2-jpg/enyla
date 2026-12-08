@@ -56,7 +56,7 @@ import { FornecedoresView } from "./components/FornecedoresView"
 import { PainelView } from "./components/PainelView"
 import { ParceriasView } from "./components/ParceriasView"
 import { RelatoriosView } from "./components/RelatoriosView"
-import { normalizarProducao, movimentosPorEtapa, desfazerMovimentosAteColuna, Servico } from "./lib/producao"
+import { normalizarProducao, movimentosPorEtapa, desfazerMovimentosAteColuna } from "./lib/producao"
 import { somarDiasUteis, definirFeriadosLocais } from "./lib/diasUteis"
 import { montarPedidos, nomeChave } from "./lib/negocio"
 import { origemDoCliente } from "./lib/coleta"
@@ -723,25 +723,12 @@ export default function Home() {
       avisos.push(`entrega prevista para ${dataEntregaPrevista.split("-").reverse().join("/")} (${prod.prazoEntregaPadraoDias} dias úteis)`)
     }
 
-    if (prod.automacoes.fornecedores && coluna >= 2 && coluna <= 9) {
-      const hist = historico.find(h => h.numero === card.numero)
-      const rotas = hist?.calculo?.rotas
-      const rota = rotas?.find(q => q.quantidade === card.quantidade)?.melhor ?? rotas?.[rotas.length - 1]?.melhor
+    if (prod.automacoes.fornecedores && coluna >= 3 && coluna <= 9) {
       const pedidoKey = card.loteId ? `lote-${card.loteId}` : `card-${card.id}`
-      const label = `${card.loteNumero ?? card.numero} · ${card.nomeCliente}`
-      // Serviços de acabamento pelo que o orçamento pediu
-      const f = hist?.form
-      const servicosAcab: Servico[] = [
-        ...(f?.laminacao ? ["laminacao" as const] : []),
-        ...(f?.incluirVerniz ? ["verniz" as const] : []),
-        ...(f?.outrosAcabamentos?.includes("Hot Stamping") ? ["hotStamping" as const] : []),
-        "corteVinco",
-        ...((f?.rota?.colagemModo ?? (f?.pecaPlana || f?.tipoCaixa === "aviao" ? "nenhuma" : "fornecedor")) === "fornecedor" ? ["colagem" as const] : []),
-      ]
-      const movs = movimentosPorEtapa(prod, pedidoKey, label, coluna, rota?.impressorId ?? null, hojeIso, servicosAcab)
+      const movs = movimentosPorEtapa(prod, pedidoKey, coluna, hojeIso)
       if (movs) {
         salvarConfigTudo({ ...config, producao: { ...prod, movimentos: movs } })
-        avisos.push(coluna === 2 ? "envio da arte registrado" : coluna <= 4 ? "arte recebida" : coluna === 5 ? "envio ao impressor registrado" : coluna <= 7 ? "impressão recebida e envio ao acabamento registrados" : "retorno dos fornecedores registrado")
+        avisos.push(coluna <= 5 ? "arte recebida" : coluna <= 7 ? "impressão recebida" : "retorno dos fornecedores registrado")
       }
     }
     // Entregue: registra a data real da entrega (base de "entregue no prazo")
@@ -2850,7 +2837,7 @@ export default function Home() {
                 const card = kanban.find(c => c.id === id)
                 if (!card || !motivo.trim()) return
                 setKanban(prev => prev.map(c => c.id === id ? { ...c, coluna: COL_PERDIDO, motivoPerdido: motivo.trim() } : c))
-                gravarPerda((url, init) => fetch(url, init), id, motivo).catch(() => {})
+                gravarPerda((url, init) => fetch(url, init), id, motivo, aviso => { setToast(aviso); setTimeout(() => setToast(""), 12000) }).catch(() => {})
                 if (card.numero) atualizarTracking(card.numero, COL_PERDIDO)
               }}
               onSetMotivo={(id, motivo) => {

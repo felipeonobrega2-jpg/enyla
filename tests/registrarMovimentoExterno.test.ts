@@ -6,6 +6,7 @@ const estado = vi.hoisted(() => ({
   cfg: {} as Record<string, unknown>, gravacoes: 0,
   cards: [] as { id: string; numero: string; coluna: number }[], updates: [] as { tabela: string; dados: Record<string, unknown> }[],
   tracking: null as null | { etapas: unknown[] },
+  lotes: [] as { id: string; numero: string; nomeCliente: string }[],
 }))
 vi.mock("@/app/lib/acessoExterno", () => ({ LIMITE_POR_HORA: 120, conferirChave: vi.fn(async () => ({ ok: true, diretor: estado.diretor })) }))
 vi.mock("@/app/lib/diretoriaServidor", () => ({ lerConversa: vi.fn(async () => estado.conversa), gravarConversa: vi.fn(async (_d: string, m: unknown[]) => { estado.conversa = m }), lerPlanos: vi.fn() }))
@@ -24,7 +25,8 @@ vi.mock("@/app/lib/supabase", () => ({
     from: (tabela: string) => ({
       select: () => ({
         eq: (_c: string, v: string) => {
-          const r = tabela === "KanbanCard" ? { data: estado.cards.filter(c => c.numero === v) } : { data: estado.tracking }
+          const r = tabela === "KanbanCard" ? { data: estado.cards.filter(c => (_c === "id" ? c.id : c.numero) === v) }
+            : tabela === "Lote" ? { data: estado.lotes.filter(l => (_c === "id" ? l.id : l.numero) === v) } : { data: estado.tracking }
           return Object.assign(Promise.resolve(r), { maybeSingle: async () => r })
         },
       }),
@@ -46,6 +48,7 @@ beforeEach(() => {
   estado.cfg = { producao: { fornecedores: [FORN, { ...FORN, id: "f-off", ativo: false }], movimentos: [{ ...MOV }] } }
   estado.cards = [{ id: "1", numero: "ORC-1", coluna: 5 }]
   estado.tracking = { etapas: [] }
+  estado.lotes = [{ id: "uuid-7", numero: "L7", nomeCliente: "Cliente Fictício" }]
   estado.emails = 0; estado.fetchs = 0
   vi.stubGlobal("fetch", vi.fn(async () => { estado.fetchs++; return new Response("{}") }))
 })
@@ -91,7 +94,7 @@ describe("registrar_movimento enviar", () => {
     const r = await pedir(env)
     expect(r.status).toBe(200)
     const j = await r.json()
-    expect(j.movimento).toMatchObject({ pedidoKey: "lote-L7", etapa: "acabamento", enviadoEm: "2026-11-03", prazoPrevisto: "2026-11-10" })
+    expect(j.movimento).toMatchObject({ pedidoKey: "lote-uuid-7", etapa: "acabamento", enviadoEm: "2026-11-03", prazoPrevisto: "2026-11-10" })
     expect(j.movimento.recebidoEm).toBeUndefined()
     expect(j.prazoPrevistoCadastral).toBe(true)
     expect(j.resultado).toMatch(/PREVISÃO cadastral/)
@@ -99,6 +102,32 @@ describe("registrar_movimento enviar", () => {
     expect(movs()).toHaveLength(2)
     expect((await pedir(env)).status).toBe(409)
     expect(movs()).toHaveLength(2)
+  })
+  it("loteNumero grava a chave real lote-<id> e o rótulo da tela", async () => {
+    const j = await (await pedir(env)).json()
+    expect(j.movimento).toMatchObject({ pedidoKey: "lote-uuid-7", pedidoLabel: "L7 · Cliente Fictício" })
+    expect(j.registro.pedidoKey).toBe("lote-uuid-7")
+  })
+  it("lote inexistente: 404 e nada gravado", async () => {
+    const r = await pedir({ ...env, loteNumero: "NAO-EXISTE" })
+    expect(r.status).toBe(404)
+    expect(estado.gravacoes).toBe(0)
+    expect(movs()).toHaveLength(1)
+  })
+  it("pedidoKey direto sem lote/card correspondente: 404; com lote existente passa", async () => {
+    const base = { ...env, loteNumero: undefined }
+    expect((await pedir({ ...base, pedidoKey: "lote-zzz" })).status).toBe(404)
+    expect(estado.gravacoes).toBe(0)
+    expect((await pedir({ ...base, pedidoKey: "lote-uuid-7" })).status).toBe(200)
+  })
+  it("segunda chamada do mesmo lote e etapa dá 409, inclusive com auto-… aberto, sem criar solto", async () => {
+    estado.cfg = { producao: { fornecedores: [FORN], movimentos: [{ ...MOV, id: "auto-lote-uuid-7-acabamento-2026-11-01", pedidoKey: "lote-uuid-7", etapa: "acabamento" }] } }
+    expect((await pedir(env)).status).toBe(409)
+    expect(movs()).toHaveLength(1)
+    estado.cfg = { producao: { fornecedores: [FORN], movimentos: [] } }
+    expect((await pedir(env)).status).toBe(200)
+    expect((await pedir(env)).status).toBe(409)
+    expect(movs()).toHaveLength(1)
   })
   it("respeita o prazoPrevisto informado", async () => {
     const j = await (await pedir({ ...env, prazoPrevisto: "2026-11-20" })).json()

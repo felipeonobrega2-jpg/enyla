@@ -75,7 +75,7 @@ export function montarRelatorio(a: {
 
   const medir = (per: Periodo, dig: Digital | undefined): Medida => {
     const v = vendasDoPeriodo(pedidos, a.lancamentos, per)
-    const cx = caixaDoPeriodo(lancP, per, hoje, a.entradasNaoReceita)
+    const cx = caixaDoPeriodo(lancP, per, hoje, a.entradasNaoReceita, pedidos)
     const pago = lancP.filter(l => l.tipo === "despesa" && l.status === "pago" && l.formaPagamento !== "conta" && noPeriodo(l.dataPagamento ?? l.dataVencimento, per)).reduce((s, l) => s + l.valor, 0)
     const conv = conversao(orcamentosDoPeriodo(a.kanban, per))
     const dre = dreDoPeriodo({ lancamentos: a.lancamentos, neutras: a.neutras, entradasNaoReceita: a.entradasNaoReceita, noPeriodo: l => noPeriodo(l.dataPagamento ?? l.dataVencimento, per), nomeCategoria: a.nomeCategoria, impostoPct: a.impostoPct })
@@ -96,7 +96,7 @@ export function montarRelatorio(a: {
     return {
       rotulo: d.toLocaleDateString("pt-BR", { month: "short" }).replace(".", ""),
       vendido: vendasDoPeriodo(pedidos, a.lancamentos, per).receita,
-      recebido: caixaDoPeriodo(lancP, per, hoje, a.entradasNaoReceita).recebido,
+      recebido: caixaDoPeriodo(lancP, per, hoje, a.entradasNaoReceita, pedidos).recebido,
       despesas: lancP.filter(l => l.tipo === "despesa" && l.status === "pago" && l.formaPagamento !== "conta" && noPeriodo(l.dataPagamento ?? l.dataVencimento, per)).reduce((s, l) => s + l.valor, 0),
     }
   })
