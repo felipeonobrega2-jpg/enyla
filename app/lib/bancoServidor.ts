@@ -8,7 +8,7 @@ import { contas as contasPluggy, item as itemPluggy, transacoes, pluggyConfigura
 import { daPluggy, sugerir, aprender, aprenderConta, contasNovasDoBanco, itemHistorico, contaHistorica, type ContaVista, completarSugestao as completar, regrasDoHistorico, paresDeDevolucao, FOI_E_VOLTOU, regraConfiavel, regraDaTx, aceitouSemMudar, zerarConfianca, vinculosPorSoma, TxBanco, TxPluggy, RegraBanco, SugestaoBanco, ContasDoBanco } from "./banco"
 import { montarPedidos, pedidoEntregue, nomeChave, type Pedido } from "./negocio"
 import { previstosEmAberto, pedidoDoCusto, type PrevistoPedido } from "./calibragem"
-import { fonteDoExtrato, openiConfigurada, openiJunto, lerContasOpeni, contaValeNaData, transacoesOpeni, daOpeni, instanteDaOpeni, resyncEEsperar, type TxOpeni } from "./openi"
+import { fonteDoExtrato, openiConfigurada, openiJunto, lerContasOpeni, contasOpeni, contaValeNaData, transacoesOpeni, daOpeni, instanteDaOpeni, resyncEEsperar, type TxOpeni } from "./openi"
 import { MARCA } from "./conciliacao"
 import { asaasConfigurado } from "./asaas"
 import { extratoAsaas, saldoAsaas, daAsaas, sugestaoAsaas, diasAtras, CONTA_ASAAS, NOME_ASAAS } from "./asaasExtrato"
@@ -16,6 +16,7 @@ import { clienteClaude, FALLBACK, MODELO } from "./claude"
 import type { LancamentoFinanceiro, KanbanCard } from "../types"
 import type { Configuracoes } from "../config"
 import { gravarCampos, mudarConfig } from "./configAtomica"
+import { aplicarSaldos, numeroDoSaldo, type SaldoLido, type SaldosDoBanco } from "./saldoBanco"
 
 export type ConfigPluggy = { itens?: { id: string; nome?: string; historico?: boolean }[]; dataCorte?: string; automatico?: boolean; documentosProprios?: string[] }
 export type StatusPluggy = {
@@ -185,10 +186,52 @@ async function isolar(nome: string, f: () => Promise<Ingestao>): Promise<Ingesta
   try { return await f() } catch (e) { return { ok: false, novas: 0, erro: `${nome}: ${e instanceof Error ? e.message : "falha inesperada"}` } }
 }
 
+// Saldo do banco → conta de cadastro (campo só do servidor `saldosDoBanco`). Openi: uma leitura por item (só leitura, não é resync).
+// Pluggy e Asaas: o saldo que a sincronização já guardou em pluggyStatus. Sem saldo da API, o gravado fica. Nunca lança.
+export async function atualizarSaldosDoBanco(): Promise<Ingestao> {
+  try {
+    const cfg = await lerConfig()
+    const lidos: SaldoLido[] = []
+    if (openiJunto()) {
+      const porItem = new Map<string, typeof contas>()
+      const contas = lerContasOpeni().filter(c => !contaHistorica(cfg.contas, cfg.contasDoBanco, c.conta, c.banco))
+      for (const c of contas) porItem.set(c.item, [...(porItem.get(c.item) ?? []), c])
+      for (const [item, cs] of porItem) {
+        const r = await contasOpeni(item).catch(() => null)
+        if (!r?.ok) continue
+        const d = (r.dados as { data?: unknown } | null)?.data
+        const lista = (Array.isArray(d) ? d : (d as { accounts?: unknown[]; items?: unknown[] } | undefined)?.accounts ?? (d as { items?: unknown[] } | undefined)?.items ?? []) as { id?: string; currentBalance?: unknown; updatedAt?: unknown }[]
+        for (const c of cs) {
+          const a = lista.find(x => x?.id === c.conta)
+          const saldo = numeroDoSaldo(a?.currentBalance)
+          if (saldo == null) continue
+          const up = typeof a?.updatedAt === "string" && !Number.isNaN(new Date(a.updatedAt).getTime()) ? new Date(a.updatedAt).toISOString() : agora()
+          lidos.push({ contaId: c.conta, banco: c.banco, fonte: "openi", saldo, em: up })
+        }
+      }
+    }
+    const st = cfg.pluggyStatus
+    for (const c of st?.contas ?? []) {
+      const saldo = numeroDoSaldo(c.saldo)
+      if (c.historico || saldo == null) continue
+      lidos.push({ contaId: c.id, banco: c.banco, fonte: c.id === CONTA_ASAAS ? "asaas" : "pluggy", saldo, em: c.id === CONTA_ASAAS ? agora() : st?.em ?? agora() })
+    }
+    if (!lidos.length) return { ok: true, novas: 0 }
+    await mudarConfig((d: Record<string, unknown> & { contas?: { id: string; banco: string; ativa?: boolean }[]; contasDoBanco?: ContasDoBanco; saldosDoBanco?: SaldosDoBanco }) => {
+      const novo = aplicarSaldos(d.saldosDoBanco, lidos, d.contas, d.contasDoBanco)
+      return JSON.stringify(novo) === JSON.stringify(d.saldosDoBanco ?? {}) ? null : { saldosDoBanco: novo }
+    })
+    return { ok: true, novas: 0 }
+  } catch (e) {
+    return { ok: false, novas: 0, erro: `Saldo: ${e instanceof Error ? e.message : "falha inesperada"}` }
+  }
+}
+
 export async function sincronizarOpeni(): Promise<{ ok: boolean; novas: number; sugeridas: number; restantes?: number; erro?: string }> {
   if (!openiConfigurada() || !lerContasOpeni().length) return { ...(await ingerirOpeni()), sugeridas: 0 }   // só devolve o erro de configuração
   const r = await ingerirOpeni()
   const a = await ingerirAsaas()
+  await isolar("Saldo", atualizarSaldosDoBanco)
   const s = await sugerirPendentes(40_000)
   return { ...r, novas: r.novas + a.novas, erro: [r.erro, a.erro].filter(Boolean).join(" | ") || undefined, ok: r.ok && a.ok, sugeridas: s.feitas, restantes: s.restantes }
 }
@@ -204,6 +247,7 @@ export async function sincronizar(opcoes: { manual?: boolean } = {}): Promise<Re
   if (soOpeni) {
     const o = await isolar("Openi", () => ingerirOpeni({ atualizadoEm: rs.atualizadoEm }))
     const a = await isolar(NOME_ASAAS, ingerirAsaas)
+    await isolar("Saldo", atualizarSaldosDoBanco)
     const s = !openiJunto() ? { feitas: 0, restantes: 0 } : await sugerirPendentes(prazoSugestoes).catch(() => ({ feitas: 0, restantes: 0 }))
     const erro = [o.erro, a.erro].filter(Boolean).join(" | ") || undefined
     return { ok: !erro, novas: o.novas + a.novas, sugeridas: s.feitas, restantes: s.restantes, erro, porConta: [...(o.porConta ?? []), ...(a.porConta ?? [])], ...(rs.resync ? { pedidoResync: rs.resync } : {}) }
@@ -211,6 +255,7 @@ export async function sincronizar(opcoes: { manual?: boolean } = {}): Promise<Re
   const p = await sincronizarPluggy(false).catch((e): Awaited<ReturnType<typeof sincronizarPluggy>> => ({ ok: false, novas: 0, sugeridas: 0, erro: `Pluggy: ${e instanceof Error ? e.message : "falha inesperada"}` }))
   const o = openiJunto() ? await isolar("Openi", () => ingerirOpeni({ atualizadoEm: rs.atualizadoEm })) : { ok: true, novas: 0, erro: undefined as string | undefined, porConta: undefined }
   const a = await isolar(NOME_ASAAS, ingerirAsaas)   // depois da Pluggy: ela regrava o status e o Asaas entra nele
+  await isolar("Saldo", atualizarSaldosDoBanco)
   const s = await sugerirPendentes(prazoSugestoes).catch(() => ({ feitas: 0, restantes: 0 }))
   // Pluggy sem configuração não é erro quando a Openi ou o Asaas estão ligados
   const erroP = p.semConfig && (openiJunto() || asaasConfigurado()) ? undefined : p.erro

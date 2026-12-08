@@ -102,6 +102,8 @@ export type Configuracoes = {
   pluggy?: import("./lib/bancoServidor").ConfigPluggy        // bancos conectados (Item ID), data de corte, modo automático
   bankFeedSource?: "pluggy" | "openi"                        // de onde vem o extrato bancário (padrão: pluggy)
   contasDoBanco?: import("./lib/banco").ContasDoBanco        // conta do banco → conta do cadastro (gravado pelo servidor)
+  saldosDoBanco?: import("./lib/saldoBanco").SaldosDoBanco   // saldo que o banco mandou, por conta de cadastro (só o servidor grava)
+  saldosManuaisEm?: Record<string, string>                   // quando o saldo foi editado à mão, por conta de cadastro (só o servidor grava)
   pluggyStatus?: import("./lib/bancoServidor").StatusPluggy  // última sincronização (gravado pelo servidor)
   regrasBanco?: import("./lib/banco").RegraBanco[]           // aprendidas com as suas correções (gravado pelo servidor)
   recebimento?: import("./lib/recebimento").Recebimento    // onde os Pix dos clientes caem (fonte única: página /pix, Digital e Atendente)
