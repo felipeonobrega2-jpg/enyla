@@ -33,7 +33,7 @@ function textoDaSincronizacao(r: RespostaSync): string {
   return partes.join(" · ")
 }
 
-type Resposta = { configurada: boolean; tabela: boolean; erro: string | null; status: { em: string; contas: { id: string; nome: string; saldo: number | null }[]; novas: number; erro?: string | null; bancos?: { banco: string; atualizadoEm: string | null; parado: boolean; motivo: string | null }[] } | null; pendentes: number; transacoes: TxBanco[] }
+type Resposta = { configurada: boolean; tabela: boolean; erro: string | null; status: { em: string; contas: { id: string; nome: string; saldo: number | null; historico?: boolean }[]; novas: number; erro?: string | null; bancos?: { banco: string; atualizadoEm: string | null; parado: boolean; motivo: string | null; historico?: boolean }[] } | null; pendentes: number; transacoes: TxBanco[] }
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
 const dataBR = (d: string) => d.split("-").reverse().slice(0, 2).join("/")
@@ -250,10 +250,11 @@ export function BancoTab({ config, lancamentos, kanban, onUpdateConfig, onAdd, o
                 </p>}
             {!!dados?.status?.contas?.length && (
               <div className="flex gap-1.5 flex-wrap mt-2">
-                {dados.status.contas.map(c => <span key={c.id} className="text-[11px] px-2 py-0.5 rounded-md bg-[rgba(116,116,128,0.08)] text-[#5e5c68]">{c.nome}{c.saldo != null ? ` · ${brl(c.saldo)}` : ""}</span>)}
+                {dados.status.contas.filter(c => !c.historico).map(c => <span key={c.id} className="text-[11px] px-2 py-0.5 rounded-md bg-[rgba(116,116,128,0.08)] text-[#5e5c68]">{c.nome}{c.saldo != null ? ` · ${brl(c.saldo)}` : ""}</span>)}
+                {dados.status.bancos?.filter(b => b.historico).map(b => <span key={`h-${b.banco}`} className="text-[11px] px-2 py-0.5 rounded-md bg-[rgba(116,116,128,0.05)] text-[#898892]">{b.banco} · histórico{b.atualizadoEm ? ` (até ${new Date(b.atualizadoEm).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })})` : ""}</span>)}
               </div>
             )}
-            {dados?.status?.bancos?.filter(b => b.parado).map(b => (
+            {dados?.status?.bancos?.filter(b => b.parado && !b.historico).map(b => (
               <p key={b.banco} className="text-[11.5px] mt-1.5 text-[#d33a3c]">
                 {b.banco}: o banco não manda dados novos {b.atualizadoEm ? `desde ${new Date(b.atualizadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : "(nunca atualizou)"}.
                 {b.motivo ? ` Motivo da Pluggy: ${b.motivo}` : ""}

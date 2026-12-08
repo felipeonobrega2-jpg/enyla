@@ -4,6 +4,7 @@ import { supabase } from "@/app/lib/supabase"
 import { mudarConfig } from "@/app/lib/configAtomica"
 import { gastosAtuais } from "@/app/lib/gastosServidor"
 import { pendencias } from "@/app/lib/pendenciasDono"
+import { itensAtivosPluggy } from "@/app/lib/banco"
 import { tarefasParaLista, marcarTarefa } from "@/app/lib/tarefaFelipe"
 import { dispensadasVigentes, chaveDono, separar } from "@/app/lib/pendenciaDispensada"
 
@@ -20,7 +21,7 @@ export async function GET() {
   const exp = d.metaTokenExpiry ? new Date(typeof d.metaTokenExpiry === "number" && d.metaTokenExpiry < 1e12 ? d.metaTokenExpiry * 1000 : d.metaTokenExpiry) : null
   const lista = pendencias({
     env: { asaas: !!process.env.ASAAS_API_KEY, pluggy: !!(process.env.PLUGGY_CLIENT_ID && process.env.PLUGGY_CLIENT_SECRET), lalamoveProducao: process.env.LALAMOVE_AMBIENTE === "producao", cronSecret: !!process.env.CRON_SECRET },
-    pluggyItens: d.pluggy?.itens?.length ?? 0,
+    pluggyItens: itensAtivosPluggy(d as Parameters<typeof itensAtivosPluggy>[0]),
     metaSaldo: g?.meta?.restante ?? null, metaDiasRestantes: g?.meta?.diasRestantes ?? null,
     metaTokenExpira: exp && !isNaN(exp.getTime()) ? exp.toISOString() : null, metaTokenTipo: d.metaTokenTipo ?? null,
     iaRecargaEm: d.gastosCfg?.recargaIA?.em ?? null, iaDiasRestantes: g?.ia?.diasRestantes ?? null,
