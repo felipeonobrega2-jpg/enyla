@@ -1,4 +1,4 @@
-// Ação lancamento da porta externa: criar, desativar e estornar só na chave do CFO; editar só na chave do CTO (quem confere não edita).
+// Ação lancamento da porta externa: criar, desativar e estornar só na chave do CFO; editar nas chaves do CFO e do CTO.
 // Cada edição grava um registro por campo (quem, quando em Brasília, campo, antes e depois) em AppConfig.edicoesLancamento (chave JSON aditiva).
 // Lançamentos financeiros
 // (inclui contas a pagar: despesa não paga). Nunca apaga a linha: desativar e estornar são lógicos (estornadoEm/estornadoPor,
