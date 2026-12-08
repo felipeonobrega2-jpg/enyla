@@ -122,6 +122,59 @@ describe("escrita financeira do CFO", () => {
     expect(JSON.stringify(await r.json())).not.toMatch(/contraparte_doc|bruto/)
   })
 
+  describe("conciliacao desvincular", () => {
+    const tx = (o: Record<string, unknown>) => ({ id: "T2", estado: "criada", lancamento_ids: ["L1", "L9"], contraparte_doc: "1", bruto: {}, historico: [{ em: "x", acao: "criada", detalhe: JSON.stringify({ criados: ["L1"] }) }], ...o })
+    const desv = (c: Record<string, unknown> = {}) => pedir({ acao: "conciliacao", operacao: "desvincular", txId: "T2", lancamentoId: "L9", ...c })
+    const grav = () => estado.ops.filter(o => o.t === "banco_transacoes" && o.op === "update").map(o => o.v as Record<string, unknown>)
+    beforeEach(() => {
+      vi.stubEnv("OPENI_API_KEY", ""); vi.stubEnv("ASAAS_API_KEY", ""); vi.stubEnv("PLUGGY_CLIENT_ID", ""); vi.stubEnv("PLUGGY_CLIENT_SECRET", "")
+      estado.linhas.banco_transacoes.push(tx({}))
+      estado.linhas.LancamentoFinanceiro.push({ id: "L9", estornadoEm: "2026-12-03T10:00:00Z" })
+    })
+    it("sobra vínculo: continua conciliada, grava historico e não toca em lançamento", async () => {
+      const r = await desv(); const j = await r.json()
+      expect(r.status).toBe(200)
+      expect(j.vinculoRemovido).toMatchObject({ txId: "T2", lancamentoId: "L9", por: "cfo", estadoAntes: "criada", estadoDepois: "criada", lancamentoIdsAntes: ["L1", "L9"], lancamentoIdsDepois: ["L1"] })
+      expect(j.lancamentos).toEqual({ desvinculado: "L9" }); expect(JSON.stringify(j)).not.toMatch(/contraparte_doc|bruto/)
+      const g = grav(); expect(g).toHaveLength(1)
+      expect(g[0]).toMatchObject({ estado: "criada", lancamento_ids: ["L1"] }); expect(g[0].atualizado_em).toBeTruthy()
+      const h = (g[0].historico as { acao: string; detalhe: string }[]).at(-1)!
+      expect(h.acao).toBe("desvinculado"); expect(JSON.parse(h.detalhe)).toEqual({ lancamentoId: "L9", por: "cfo", lancamentoIdsAntes: ["L1", "L9"], estadoAntes: "criada", estadoDepois: "criada" })
+      expect(estado.ops.some(o => o.t === "LancamentoFinanceiro")).toBe(false); semDelete(); expect(aplicarMock).not.toHaveBeenCalled()
+    })
+    it("último vínculo: volta a pendente", async () => {
+      estado.linhas.banco_transacoes = [tx({ estado: "vinculada", lancamento_ids: ["L9"] })]
+      expect((await desv()).status).toBe(200)
+      expect(grav()[0]).toMatchObject({ estado: "pendente", lancamento_ids: [] })
+    })
+    it("409: lançamento ativo, id fora, pendente, ignorada, lançamento inexistente; sem gravar", async () => {
+      estado.linhas.LancamentoFinanceiro.push({ id: "L8", estornadoEm: null })
+      estado.linhas.banco_transacoes.push(tx({ id: "T3", estado: "pendente", lancamento_ids: [] }), tx({ id: "T4", estado: "ignorada", lancamento_ids: [] }), tx({ id: "T5", lancamento_ids: ["L7"] }))
+      for (const c of [{ lancamentoId: "L1" }, { lancamentoId: "L5" }, { txId: "T3" }, { txId: "T4" }, { txId: "T5", lancamentoId: "L7" }]) expect((await desv(c)).status, JSON.stringify(c)).toBe(409)
+      estado.linhas.banco_transacoes.push(tx({ id: "T6", lancamento_ids: ["L8"] }))
+      const r = await desv({ txId: "T6", lancamentoId: "L8" })
+      expect(r.status).toBe(409); expect((await r.json()).erro).toContain("Use estornar antes")
+      expect(grav()).toEqual([])
+    })
+    it("idempotência: repetir depois de remover cai em 409", async () => {
+      const t = estado.linhas.banco_transacoes.find(x => x.id === "T2")!
+      expect((await desv()).status).toBe(200); t.lancamento_ids = ["L1"]
+      expect((await desv()).status).toBe(409); expect(grav()).toHaveLength(1)
+    })
+    it("404, 400 e 403", async () => {
+      expect((await desv({ txId: "nada" })).status).toBe(404)
+      expect((await desv({ txId: "" })).status).toBe(400); expect((await desv({ lancamentoId: " " })).status).toBe(400)
+      estado.diretor = "coo"; expect((await desv()).status).toBe(403)
+    })
+    it("desfazer depois de desvincular ainda acha o registro de criação", async () => {
+      expect((await desv()).status).toBe(200)
+      const novo = grav()[0]; Object.assign(estado.linhas.banco_transacoes.find(x => x.id === "T2")!, novo); estado.ops = []
+      const r = await pedir({ acao: "conciliacao", operacao: "desfazer", txId: "T2" })
+      expect(r.status).toBe(200); expect((await r.json()).lancamentos).toEqual({ estornados: ["L1"] })
+      semDelete()
+    })
+  })
+
   it("categoria: criar, editar e desativar mantêm o item na lista", async () => {
     let r = await pedir({ acao: "categoria", operacao: "criar", tipo: "despesa", nome: "Água", subcategorias: ["Conta"] })
     expect(r.status).toBe(200); expect((await r.json()).categoria).toMatchObject({ id: "agua", ativa: true, alteradoPor: "cfo" })
@@ -144,6 +197,7 @@ describe("escrita financeira do CFO", () => {
     const ler = async () => JSON.stringify((await (await GET(new NextRequest("http://x/api/externo", { headers: { authorization: "Bearer k" } }))).json()).escrita)
     const s = await ler()
     for (const a of ["acao:'lancamento'", "acao:'conciliacao'", "acao:'categoria'"]) expect(s).toContain(a)
+    expect(s).toContain("desvincular tira só o vínculo de um lançamento já estornado")
     estado.diretor = "cmo"
     expect(await ler()).not.toContain("acao:'conciliacao'")
   })
