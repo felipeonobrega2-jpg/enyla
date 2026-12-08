@@ -36,7 +36,7 @@ export const AJUDA_FINANCEIRO: Record<string, string> = {
   "?o=financeiro&parte=saldos": "saldo por conta (cadastro e Pluggy) e total",
   "?o=financeiro&parte=gastos": "gastos fixos cadastrados e gastos variáveis pagos no período, por categoria",
   "?o=financeiro&parte=margem": "DRE do período, margem e custo por pedido (previsto x real quando há orçamento). Pedido impresso numa rodada (várias encomendas na mesma tiragem) traz rodadaId, custoProprio (clichê, fotolito, arte, hot stamping, frete, imposto, faca exclusiva), custoRateado (fração da tiragem), custo e margem já com o rateio, e margemRodada/margemRodadaPct/rodadaVermelha (a rodada inteira; o alerta vermelho olha a rodada). Pedido sem rodada: custo = custo lançado, sem esses campos",
-  "?o=financeiro&parte=edicoes": "registro das edições de lançamento (só a chave do CTO edita; o CFO confere aqui): autor, em (Brasília), emIso, lancamentoId, campo, antes, depois; mais recentes primeiro (até 500). Opcional &lancamentoId=",
+  "?o=financeiro&parte=edicoes": "registro das edições de lançamento (edição nas chaves do CFO e do CTO; autor cfo ou cto): autor, em (Brasília), emIso, lancamentoId, campo, antes, depois; mais recentes primeiro (até 500). Opcional &lancamentoId=",
   "?o=financeiro&parte=depende": "'Dinheiro parado' e integrações de cobrança/banco do 'Depende de você' (só situação)",
 }
 
