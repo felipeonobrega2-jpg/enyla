@@ -7,9 +7,9 @@ import { supabase } from "./supabase"
 import type { LancamentoFinanceiro } from "@/app/types"
 
 export type Pedido = Record<string, unknown>
-export type Resultado = { ok: true; resultado: string; tx: Record<string, unknown> | null; lancamentos?: unknown } | { ok: false; status: 400 | 404 | 409; erro: string }
+export type Resultado = { ok: true; resultado: string; tx: Record<string, unknown> | null; lancamentos?: unknown; vinculoRemovido?: unknown } | { ok: false; status: 400 | 404 | 409; erro: string }
 
-const OPS = ["vincular", "vincularVarios", "atualizar", "criar", "ignorar", "desfazer"]
+const OPS = ["vincular", "vincularVarios", "atualizar", "criar", "ignorar", "desfazer", "desvincular"]
 const agora = () => new Date().toISOString()
 // Nunca sai documento da contraparte nem o JSON bruto do banco
 const limpa = (t: unknown): Record<string, unknown> | null => {
@@ -26,7 +26,7 @@ async function desfazerLogico(txId: string): Promise<Resultado> {
   if (!tx) return { ok: false, status: 404, erro: "Transação não encontrada." }
   if (tx.estado === "pendente") return { ok: false, status: 409, erro: "A transação já está pendente; não há o que desfazer." }
   const hist = [...(tx.historico ?? [])]
-  const ultimo = [...hist].reverse().find(h => h.acao !== "desfeito")
+  const ultimo = [...hist].reverse().find(h => h.acao !== "desfeito" && h.acao !== "desvinculado")
   let antes: { criados?: string[]; restaurar?: { id: string; campos: Partial<LancamentoFinanceiro> }; restaurarVarios?: { id: string; campos: Partial<LancamentoFinanceiro> }[] } = {}
   try { antes = ultimo?.detalhe ? JSON.parse(ultimo.detalhe) : {} } catch { /* detalhe sem JSON: só volta a transação */ }
   for (const r of [...(antes.restaurarVarios ?? []), ...(antes.restaurar ? [antes.restaurar] : [])]) await supabase.from("LancamentoFinanceiro").update(r.campos).eq("id", r.id)
@@ -36,12 +36,41 @@ async function desfazerLogico(txId: string): Promise<Resultado> {
   return { ok: true, resultado: `Transação devolvida a pendente; ${antes.criados?.length ?? 0} lançamento(s) criado(s) estornado(s), nenhum apagado.`, tx: limpa(nova), lancamentos: { estornados: antes.criados ?? [] } }
 }
 
+// Tira só o vínculo de um lançamento já estornado (estornadoEm). Não estorna, não altera e não apaga nenhum lançamento.
+async function desvincular(txId: string, lancamentoId: string): Promise<Resultado> {
+  const { data } = await supabase.from("banco_transacoes").select("*").eq("id", txId).maybeSingle()
+  const tx = data as { estado: string; lancamento_ids?: string[] | null; historico?: { em: string; acao: string; detalhe?: string }[] } | null
+  if (!tx) return { ok: false, status: 404, erro: "Transação não encontrada." }
+  if (tx.estado === "pendente" || tx.estado === "ignorada") return { ok: false, status: 409, erro: "A transação não está conciliada; não há vínculo para remover." }
+  const antes = tx.lancamento_ids ?? []
+  if (!antes.includes(lancamentoId)) return { ok: false, status: 409, erro: "O lançamento não está ligado a esta transação." }
+  const { data: l } = await supabase.from("LancamentoFinanceiro").select("*").eq("id", lancamentoId).maybeSingle()
+  if (!l) return { ok: false, status: 409, erro: "O lançamento não existe no livro; não dá para confirmar que está estornado." }
+  if (!(l as { estornadoEm?: string | null }).estornadoEm) return { ok: false, status: 409, erro: "O lançamento está ativo; só dá para desvincular lançamento estornado. Use estornar antes." }
+  const depois = antes.filter(id => id !== lancamentoId)
+  const estadoDepois = depois.length > 0 ? tx.estado : "pendente"
+  const em = agora()
+  const hist = [...(tx.historico ?? []), { em, acao: "desvinculado", detalhe: JSON.stringify({ lancamentoId, por: "cfo", lancamentoIdsAntes: antes, estadoAntes: tx.estado, estadoDepois }) }]
+  const { data: nova } = await supabase.from("banco_transacoes").update({ estado: estadoDepois, lancamento_ids: depois, historico: hist, atualizado_em: em }).eq("id", txId).select("*").maybeSingle()
+  return {
+    ok: true, resultado: `Vínculo com o lançamento ${lancamentoId} removido; transação ${estadoDepois === "pendente" ? "voltou a pendente" : `continua ${estadoDepois}`}. Nenhum lançamento alterado ou apagado.`,
+    tx: limpa(nova ?? { ...tx, estado: estadoDepois, lancamento_ids: depois, historico: hist, atualizado_em: em }),
+    vinculoRemovido: { txId, lancamentoId, em, por: "cfo", estadoAntes: tx.estado, estadoDepois, lancamentoIdsAntes: antes, lancamentoIdsDepois: depois },
+    lancamentos: { desvinculado: lancamentoId },
+  }
+}
+
 export async function conciliacao(b: Pedido): Promise<Resultado> {
   const op = b.operacao
   if (typeof op !== "string" || !OPS.includes(op)) return { ok: false, status: 400, erro: `operacao: ${OPS.join(", ")}.` }
   const txId = typeof b.txId === "string" ? b.txId.trim() : ""
   if (!txId) return { ok: false, status: 400, erro: "txId: obrigatório." }
   if (op === "desfazer") return desfazerLogico(txId)
+  if (op === "desvincular") {
+    const lid = typeof b.lancamentoId === "string" ? b.lancamentoId.trim() : ""
+    if (!lid) return { ok: false, status: 400, erro: "lancamentoId: obrigatório." }
+    return desvincular(txId, lid)
+  }
 
   let d: Decisao
   if (op === "vincular" || op === "atualizar") {

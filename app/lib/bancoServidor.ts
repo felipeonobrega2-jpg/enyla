@@ -5,7 +5,7 @@ import { lerConfigLinha } from "./configAtomica"
 import { randomUUID } from "crypto"
 import { supabase } from "./supabase"
 import { contas as contasPluggy, item as itemPluggy, transacoes, pluggyConfigurada, atualizarItem, bancoParado, recusaDoMeuPluggy, ContaPluggy } from "./pluggy"
-import { daPluggy, sugerir, aprender, aprenderConta, contasNovasDoBanco, type ContaVista, completarSugestao as completar, regrasDoHistorico, paresDeDevolucao, FOI_E_VOLTOU, regraConfiavel, regraDaTx, aceitouSemMudar, zerarConfianca, vinculosPorSoma, TxBanco, TxPluggy, RegraBanco, SugestaoBanco, ContasDoBanco } from "./banco"
+import { daPluggy, sugerir, aprender, aprenderConta, contasNovasDoBanco, itemHistorico, contaHistorica, type ContaVista, completarSugestao as completar, regrasDoHistorico, paresDeDevolucao, FOI_E_VOLTOU, regraConfiavel, regraDaTx, aceitouSemMudar, zerarConfianca, vinculosPorSoma, TxBanco, TxPluggy, RegraBanco, SugestaoBanco, ContasDoBanco } from "./banco"
 import { montarPedidos, pedidoEntregue, nomeChave, type Pedido } from "./negocio"
 import { previstosEmAberto, pedidoDoCusto, type PrevistoPedido } from "./calibragem"
 import { fonteDoExtrato, openiConfigurada, openiJunto, lerContasOpeni, contaValeNaData, transacoesOpeni, daOpeni, instanteDaOpeni, resyncEEsperar, type TxOpeni } from "./openi"
@@ -17,11 +17,11 @@ import type { LancamentoFinanceiro, KanbanCard } from "../types"
 import type { Configuracoes } from "../config"
 import { gravarCampos, mudarConfig } from "./configAtomica"
 
-export type ConfigPluggy = { itens?: { id: string; nome?: string }[]; dataCorte?: string; automatico?: boolean; documentosProprios?: string[] }
+export type ConfigPluggy = { itens?: { id: string; nome?: string; historico?: boolean }[]; dataCorte?: string; automatico?: boolean; documentosProprios?: string[] }
 export type StatusPluggy = {
-  em: string; contas: { id: string; nome: string; banco: string; saldo: number | null }[]; novas: number; erro?: string | null
+  em: string; contas: { id: string; nome: string; banco: string; saldo: number | null; historico?: boolean }[]; novas: number; erro?: string | null
   // Quando o BANCO mandou dados pela última vez (não quando o sistema perguntou) e por que parou, se parou
-  bancos?: { banco: string; atualizadoEm: string | null; parado: boolean; motivo: string | null }[]
+  bancos?: { banco: string; atualizadoEm: string | null; parado: boolean; motivo: string | null; historico?: boolean }[]
 }
 
 const agora = () => new Date().toISOString()
@@ -81,6 +81,7 @@ async function ingerirOpeni(opcoes: { atualizadoEm?: Map<string, string | null> 
   const vistas: ContaVista[] = []
   const ultimas = new Map<string, string | null>()
   for (const c of contas) {
+    if (contaHistorica(cfg.contas, cfg.contasDoBanco, c.conta, c.banco)) continue   // conta desativada: histórica, não lê mais
     const nome = c.banco ? `${c.banco} · ${c.conta.slice(-4)}` : `Openi · ${c.conta.slice(-4)}`
     let t: Awaited<ReturnType<typeof transacoesOpeni>>
     try { t = await transacoesOpeni(c.item, c.conta, 50, desde) } catch { t = { ok: false, lista: [], erro: "Falha ao ler a Openi." } }
@@ -168,7 +169,8 @@ export type PedidoResync = { pedido: boolean; concluido: boolean; lastSyncedAt: 
 async function resyncDaOpeni(): Promise<{ resync?: PedidoResync; atualizadoEm: Map<string, string | null> }> {
   const atualizadoEm = new Map<string, string | null>()
   if (!openiJunto()) return { atualizadoEm }
-  const contas = lerContasOpeni()
+  const cfg = await lerConfig()
+  const contas = lerContasOpeni().filter(c => !contaHistorica(cfg.contas, cfg.contasDoBanco, c.conta, c.banco))   // histórica não pede resync
   const itens = [...new Set(contas.map(c => c.item))]
   const rs = await Promise.all(itens.map(async it => [it, await resyncEEsperar(it).catch(() => ({ pedido: false, concluido: false, lastSyncedAt: null, erro: "Falha ao pedir o resync." }))] as const))
   const porItem = new Map(rs)
@@ -226,11 +228,21 @@ async function sincronizarPluggy(sugerirAgora = true): Promise<{ ok: boolean; no
   const vistas: ContaVista[] = []
 
   // Pede à Pluggy para buscar no banco de novo (o que chegar depois entra na próxima sincronização, em poucos minutos)
-  const pedidos = await Promise.all(itens.map(it => atualizarItem(it.id).catch(() => ({ ok: false, erro: "Sem conexão com a Pluggy." }))))
+  // Item histórico (conta de cadastro desativada): não pede resync, não lê contas nem transações e não gera aviso de "parado".
+  const historico = itens.map(it => itemHistorico(it, cfg.contas, cfg.contasDoBanco, cfg.pluggyStatus?.contas.map(c => ({ id: c.id, banco: c.banco }))))
+  const pedidos = await Promise.all(itens.map((it, i) => historico[i] ? Promise.resolve({ ok: true } as { ok: boolean; erro?: string }) : atualizarItem(it.id).catch(() => ({ ok: false, erro: "Sem conexão com a Pluggy." }))))
   const status: StatusPluggy = { em: agora(), contas: [], novas: 0, erro: null, bancos: [] }
   const linhas: Record<string, unknown>[] = []
   const ultimasP = new Map<string, string | null>()
   for (const [i, it] of itens.entries()) {
+    if (historico[i]) {
+      // Fica o último saldo e a última atualização conhecidos, marcados como histórico
+      const banco = it.nome || "Banco"
+      const antes = cfg.pluggyStatus?.bancos?.find(b => b.banco === banco)
+      status.bancos!.push({ banco, atualizadoEm: antes?.atualizadoEm ?? null, parado: false, motivo: null, historico: true })
+      status.contas.push(...(cfg.pluggyStatus?.contas ?? []).filter(c => c.banco === banco).map(c => ({ ...c, historico: true })))
+      continue
+    }
     const info = await itemPluggy(it.id)
     const banco = it.nome || info.dados?.connector?.name || "Banco"
     const atualizadoEm = info.dados?.lastUpdatedAt ?? null

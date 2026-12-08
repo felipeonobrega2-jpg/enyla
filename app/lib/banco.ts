@@ -349,6 +349,40 @@ export function contasNovasDoBanco(
   return { contas: novas, mapa: m }
 }
 
+// Conta histórica: a conta de cadastro está desativada (ativa=false). Sai do sync, mas o extrato já gravado continua visível.
+// Acha a conta de cadastro pelo conta_id do banco (contasDoBanco) e, sem mapa, pelo nome do banco.
+type ContaCad = { id: string; banco: string; ativa?: boolean }
+const inativa = (c: ContaCad) => c.ativa === false
+export function contaHistorica(cadastro: ContaCad[] | undefined, mapa: ContasDoBanco | undefined, contaId: string, banco?: string): boolean {
+  const lista = cadastro ?? []
+  const viaMapa = contaDoBanco(mapa, contaId)
+  const c = viaMapa ? lista.find(x => x.id === viaMapa) : undefined
+  if (c) return inativa(c)
+  const nb = banco ? semAcento(banco) : ""
+  const porNome = nb ? lista.filter(x => semAcento(x.banco) === nb) : []
+  return porNome.length > 0 && porNome.every(inativa)
+}
+// Item da Pluggy (um banco): histórico se marcado (historico: true) ou se todas as contas dele, vistas no último status,
+// apontam para contas de cadastro desativadas. Sem status, vale o nome do banco do item.
+export function itemHistorico(
+  it: { id: string; nome?: string; historico?: boolean }, cadastro: ContaCad[] | undefined, mapa: ContasDoBanco | undefined,
+  contasVistas: { id: string; banco: string }[] | undefined,
+): boolean {
+  if (it.historico) return true
+  const nome = it.nome ? semAcento(it.nome) : ""
+  const vistas = nome ? (contasVistas ?? []).filter(c => semAcento(c.banco) === nome) : []
+  if (vistas.length) return vistas.every(c => contaHistorica(cadastro, mapa, c.id, c.banco))
+  return !!it.nome && contaHistorica(cadastro, mapa, "", it.nome)
+}
+
+// Bancos da Pluggy que ainda sincronizam (ssem os históricos): é o que a pendência "Banco conectado" conta
+export function itensAtivosPluggy(d: {
+  pluggy?: { itens?: { id: string; nome?: string; historico?: boolean }[] }; contas?: ContaCad[]; contasDoBanco?: ContasDoBanco
+  pluggyStatus?: { contas?: { id: string; banco: string }[] }
+}): number {
+  return (d.pluggy?.itens ?? []).filter(it => !itemHistorico(it, d.contas, d.contasDoBanco, d.pluggyStatus?.contas)).length
+}
+
 // Subcategoria só vale se for uma das da categoria (nome exato, sem diferença de maiúscula/acento)
 export function subcategoriaValida(subs: string[] | undefined, sub: string | null | undefined): string | undefined {
   if (!sub || !subs?.length) return undefined
