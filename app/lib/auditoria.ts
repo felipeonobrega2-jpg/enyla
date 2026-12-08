@@ -129,28 +129,41 @@ export function auditar(a: {
   // ── A receber fantasma ───────────────────────────────────────────────────
   const vivasReceita = a.lancamentos.filter(l => l.tipo === "receita" && !l.estornadoEm && l.formaPagamento !== "conta" && ok(l.valor))
   const abertas = (l: LancamentoFinanceiro) => l.status !== "pago" && l.categoria !== "pix_link"
-  const doPedido = (c: KanbanCard) => vivasReceita.filter(l => l.cardId === c.id || (!l.cardId && (
-    (!!c.loteId && l.loteId === c.loteId) || (!!c.loteNumero && l.loteNumero === c.loteNumero) || (!!c.numero && l.cardNumero === c.numero))))
+  // Um pedido é um lote (vários cards): agrupa por loteId, ou loteNumero sem id; card sem lote é um grupo só dele
+  const lotes = new Map<string, KanbanCard[]>()
+  for (const c of a.cards) {
+    const k = c.loteId ? `lote:${c.loteId}` : c.loteNumero ? `lote#:${c.loteNumero}` : `card:${c.id}`
+    lotes.set(k, [...(lotes.get(k) ?? []), c])
+  }
+  // Lançamentos do lote, cada um contado uma vez só
+  const doLote = (cs: KanbanCard[]) => vivasReceita.filter(l => cs.some(c => l.cardId === c.id || (!l.cardId && (
+    (!!c.loteId && l.loteId === c.loteId) || (!!c.loteNumero && l.loteNumero === c.loteNumero) || (!!c.numero && l.cardNumero === c.numero)))))
+  const chaveLote = (k: string) => k.startsWith("card:") ? k.slice(5) : k
+  const tituloLote = (cs: KanbanCard[]) => cs.length > 1 ? `${cs.map(c => c.numero).join(" + ")} · ${cs[0].nomeCliente}` : nomeCard(cs[0])
   regra("receber_maior_que_saldo", "A receber maior que o saldo do pedido", "financeiro", "media",
-    "O que está em aberto para receber é maior que o saldo do pedido (valor + sobras − recebido). Provável cobrança em dobro ou que já foi paga por fora.",
-    a.cards.filter(c => c.coluna !== COL_PERDIDO && ok(c.preco) && c.preco > 0).flatMap(c => {
-      const ls = doPedido(c)
+    "O que está em aberto para receber é maior que o saldo do pedido (valor + sobras − recebido, somando o lote). Provável cobrança em dobro ou que já foi paga por fora.",
+    [...lotes.entries()].flatMap(([k, todos]) => {
+      const ganhos = todos.filter(c => fechado(c) && ok(c.preco))
+      const valor = ganhos.reduce((t, c) => t + c.preco, 0)
+      if (valor <= 0) return []
+      const ls = doLote(todos)
       const emAberto = ls.filter(abertas).reduce((t, l) => t + l.valor, 0)
       if (emAberto <= 0) return []
       const sobras = ls.filter(l => l.categoria === "sobra").reduce((t, l) => t + l.valor, 0)
       const recebido = ls.filter(l => l.status === "pago").reduce((t, l) => t + l.valor, 0)
-      const saldo = Math.max(0, c.preco + sobras - recebido)
-      if (emAberto - saldo <= tolerancia(c.preco)) return []
-      return [{ id: `receber_maior_que_saldo:${c.id}:${Math.round(emAberto)}`, regra: "receber_maior_que_saldo", titulo: nomeCard(c),
-        detalhe: `A receber ${brl(emAberto)} · saldo do pedido ${brl(saldo)} (valor ${brl(c.preco)} + sobras ${brl(sobras)} − recebido ${brl(recebido)})`, valor: emAberto - saldo, ref: { cardId: c.id, cardNumero: c.numero }, data: c.dataFechamento ?? c.data }]
+      const saldo = Math.max(0, valor + sobras - recebido)
+      if (emAberto - saldo <= tolerancia(valor)) return []
+      return [{ id: `receber_maior_que_saldo:${chaveLote(k)}:${Math.round(emAberto)}`, regra: "receber_maior_que_saldo", titulo: tituloLote(ganhos),
+        detalhe: `A receber ${brl(emAberto)} · saldo do pedido ${brl(saldo)} (valor ${brl(valor)} + sobras ${brl(sobras)} − recebido ${brl(recebido)})`, valor: emAberto - saldo, ref: { cardId: ganhos[0].id, cardNumero: ganhos[0].numero }, data: ganhos[0].dataFechamento ?? ganhos[0].data }]
     }))
   regra("receber_de_pedido_perdido", "A receber de pedido perdido", "financeiro", "alta",
-    "Há dinheiro a receber em aberto de um pedido perdido ou cancelado (inclui lançamento ligado só pelo lote ou número). Ou o pedido não foi perdido, ou a cobrança é fantasma.",
-    a.cards.filter(c => c.coluna === COL_PERDIDO).flatMap(c => {
-      const ab = doPedido(c).filter(abertas)
+    "Há dinheiro a receber em aberto de um pedido perdido ou cancelado (todos os cards do lote perdidos; inclui lançamento ligado só pelo lote ou número). Ou o pedido não foi perdido, ou a cobrança é fantasma.",
+    [...lotes.entries()].flatMap(([k, cs]) => {
+      if (!cs.every(c => c.coluna === COL_PERDIDO)) return []
+      const ab = doLote(cs).filter(abertas)
       const total = ab.reduce((t, l) => t + l.valor, 0)
-      return total > 0 ? [{ id: `receber_de_pedido_perdido:${c.id}:${Math.round(total)}`, regra: "receber_de_pedido_perdido", titulo: nomeCard(c),
-        detalhe: `${brl(total)} a receber em pedido perdido (${ab.length} lançamento${ab.length > 1 ? "s" : ""})`, valor: total, ref: { cardId: c.id, cardNumero: c.numero, lancamentoId: ab[0].id }, data: c.data }] : []
+      return total > 0 ? [{ id: `receber_de_pedido_perdido:${chaveLote(k)}:${Math.round(total)}`, regra: "receber_de_pedido_perdido", titulo: tituloLote(cs),
+        detalhe: `${brl(total)} a receber em pedido perdido (${ab.length} lançamento${ab.length > 1 ? "s" : ""})`, valor: total, ref: { cardId: cs[0].id, cardNumero: cs[0].numero, lancamentoId: ab[0].id }, data: cs[0].data }] : []
     }))
   regra("despesa_sem_categoria", "Despesa sem categoria", "financeiro", "baixa",
     "Sem categoria, a despesa não aparece no lugar certo do DRE e dos gastos.",
@@ -172,15 +185,6 @@ export function auditar(a: {
   const unir = (x: string, y: string) => { if (!pai.has(x)) pai.set(x, x); if (!pai.has(y)) pai.set(y, y); const a1 = raiz(x), b1 = raiz(y); if (a1 !== b1) pai.set(a1, b1) }
   const ligadas = a.transacoes.filter(t => (t.estado === "vinculada" || t.estado === "criada") && (t.lancamento_ids?.length ?? 0) > 0)
   for (const t of ligadas) { pai.set(`t:${t.id}`, pai.get(`t:${t.id}`) ?? `t:${t.id}`); for (const id of t.lancamento_ids ?? []) unir(`t:${t.id}`, `l:${id}`) }
-  // Fatia irmã de rateio (DEN-002/RAN-006): só vale com marca explícita (mesmo rateioGrupoId ou "dividido de <id>" no obs)
-  // e sem ligação com nenhum movimento do banco. Sem marca, o alerta fica.
-  const ligadoAoBanco = new Set(a.transacoes.flatMap(t => t.lancamento_ids ?? []))
-  const grupoRateio = (l: LancamentoFinanceiro) => (l as LancamentoFinanceiro & { rateioGrupoId?: string | null }).rateioGrupoId ?? null
-  const divididoDe = (l: LancamentoFinanceiro) => /dividid[oa]\s+de\s+([\w-]+)/i.exec(l.obs ?? "")?.[1] ?? null
-  const irmas = (x: LancamentoFinanceiro, y: LancamentoFinanceiro) =>
-    (!!grupoRateio(x) && grupoRateio(x) === grupoRateio(y)) || divididoDe(x) === y.id || divididoDe(y) === x.id
-  const fatiaIrmaDaDiferenca = (membros: LancamentoFinanceiro[], dif: number) =>
-    a.lancamentos.some(o => !o.estornadoEm && !ligadoAoBanco.has(o.id) && o.formaPagamento !== "conta" && Math.abs(o.valor - dif) <= 1 && membros.some(m => irmas(m, o)))
   const grupoBanco = new Map<string, { txs: TxAuditoria[]; lancIds: Set<string> }>()
   for (const t of ligadas) {
     const g = grupoBanco.get(raiz(`t:${t.id}`)) ?? { txs: [], lancIds: new Set<string>() }
@@ -199,7 +203,6 @@ export function auditar(a: {
       const lanc = ls.filter(l => l!.formaPagamento !== "conta").reduce((s, l) => s + (l!.tipo === "receita" ? 1 : -1) * l!.valor, 0)
       if (Math.abs(Math.abs(banco) - Math.abs(lanc)) <= 1) return []
       const dif = Math.abs(Math.abs(banco) - Math.abs(lanc))
-      if (fatiaIrmaDaDiferenca(ls as LancamentoFinanceiro[], dif)) return []
       return [{ id: `banco_vinculo_quebrado:${g.txs.map(t => t.id).sort().join(",")}:${Math.round(lanc)}`, regra: "banco_vinculo_quebrado", titulo,
         detalhe: `Banco ${brl(Math.abs(banco))}${g.txs.length > 1 ? ` (${g.txs.length} movimentos)` : ""} · lançado ${brl(Math.abs(lanc))} · diferença ${brl(dif)}`, valor: dif, ref: { txId: t0.id, lancamentoId: ls[0]?.id }, data: t0.data }]
     }))

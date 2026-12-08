@@ -62,7 +62,7 @@ describe("auditor de dados", () => {
       expect(da(auditar({ ...base, cards: [], lancamentos: [f("a", "L1"), f("b", "L2")] }), "lancamento_duplicado")).toHaveLength(0)
       expect(da(auditar({ ...base, cards: [], lancamentos: [f("a", "L1"), f("b", "L1")] }), "lancamento_duplicado")).toHaveLength(1)
     })
-    it("rateio: fatia irmã sem vínculo com marca não alerta; sem marca alerta", () => {
+    it("rateio: fatia irmã sem vínculo continua alertando (DEN-002/RAN-006), com ou sem marca", () => {
       const tx = [{ id: "t", data: "2026-11-02", valor: 450, tipo: "entrada", estado: "vinculada", descricao: "Pix", lancamento_ids: ["den"] }]
       const den = lanc({ id: "den", valor: 450, cardId: "c1" })
       const marcado = [den, lanc({ id: "ran", valor: 150, cardId: "c2", obs: "Dividido de den" })]
@@ -70,9 +70,20 @@ describe("auditor de dados", () => {
       const sem = [{ ...den, descricao: "Sinal (75%)" }, lanc({ id: "ran", valor: 150, descricao: "Sinal (25%)" })]
       // o Pix de 600 está ligado só ao DEN de 450
       const t600 = [{ ...tx[0], valor: 600 }]
-      expect(da(auditar({ ...base, cards: [], lancamentos: marcado, transacoes: t600 }), "banco_vinculo_quebrado")).toHaveLength(0)
-      expect(da(auditar({ ...base, cards: [], lancamentos: grupo, transacoes: t600 }), "banco_vinculo_quebrado")).toHaveLength(0)
-      expect(da(auditar({ ...base, cards: [], lancamentos: sem, transacoes: t600 }), "banco_vinculo_quebrado")).toHaveLength(1)
+      for (const lancamentos of [marcado, grupo, sem])
+        expect(da(auditar({ ...base, cards: [], lancamentos, transacoes: t600 }), "banco_vinculo_quebrado")).toHaveLength(1)
+    })
+    it("por lote: ROBE-001 (187 perdido, 188 entregue) não é pedido perdido; lote todo perdido alerta", () => {
+      const c187 = card({ id: "c187", numero: "ORC-2026-187", coluna: 10, loteId: "ROBE" })
+      const c188 = card({ id: "c188", numero: "ORC-2026-188", coluna: 9, loteId: "ROBE", preco: 1000 })
+      const ab = lanc({ id: "ab", valor: 400, loteId: "ROBE", ...aberto })
+      const pg = lanc({ id: "pg", valor: 600, loteId: "ROBE" })
+      const r = auditar({ ...base, cards: [c187, c188], lancamentos: [pg, ab] })
+      expect(da(r, "receber_de_pedido_perdido")).toHaveLength(0)
+      expect(da(r, "receber_maior_que_saldo")).toHaveLength(0)
+      const p = da(auditar({ ...base, cards: [c187, { ...c188, coluna: 10 }], lancamentos: [ab] }), "receber_de_pedido_perdido")
+      expect(p).toHaveLength(1)
+      expect(p[0].id).toBe("receber_de_pedido_perdido:lote:ROBE:400")
     })
     it("a receber maior que o saldo e a receber de pedido perdido (inclusive só por lote)", () => {
       const c = card({ id: "c1", preco: 1000 })
