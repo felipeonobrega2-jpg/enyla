@@ -814,14 +814,14 @@ function Telas() {
       pagamento: { total: 6540, sinal: 1962, pix: "#", pago: false, cartao: true, quantidade: 3000, entregaAte: "2026-12-04" },
     }} />
     case "condicao": return <CondicaoDemo />
-    case "calendario": case "calendario-semana": case "calendario-google": {
+    case "calendario": case "calendario-semana": case "calendario-google": case "calendario-mes": case "calendario-atrasados": case "calendario-m": {
       const d = (n: number) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toLocaleDateString("sv-SE") }
       const k = (id: string, nome: string, n: number, coluna = 5) => ({ id, numero: `ORC-2026-${id}`, nomeCliente: nome, dimensoes: "", materialNome: "", preco: 4200, quantidade: 2000, data: "", coluna, dataEntregaPrevista: d(n) })
       const l = (id: string, tipo: "receita" | "despesa", descricao: string, valor: number, n: number, nomeCliente?: string) => ({ id, tipo, descricao, valor, dataVencimento: d(n), status: "pendente" as const, criadoEm: "", nomeCliente, cardNumero: nomeCliente ? "ORC-2026-101" : undefined })
       const kb = [k("101", "Perfumaria Modelo", 2), k("102", "Essências do Brás", 5, 7), k("103", "Bella Pele", -2), k("104", "Oud Real", 9, 3), k("105", "Clínica Vitta", 2, 4)]
-      const ls = [l("a", "receita", "Parcela 2/2", 3270, 2, "Perfumaria Modelo"), l("b", "despesa", "Papel cartão", 1350, 1), l("c", "despesa", "Aluguel", 4800, 6), l("e", "receita", "Sinal", 980, -1, "Bella Pele"), l("f", "despesa", "Energia", 690, 2), l("g", "receita", "Parcela 1/3", 1400, 12, "Oud Real")]
+      const ls = [l("a", "receita", "Parcela 2/2", 3270, 2, "Perfumaria Modelo"), l("b", "despesa", "Papel cartão", 1350, 1), l("c", "despesa", "Aluguel", 4800, 6), l("e", "receita", "Sinal", 980, -1, "Bella Pele"), l("f", "despesa", "Energia", 690, 2), l("g", "receita", "Parcela 1/3", 1400, 12, "Oud Real"), l("h", "receita", "Saldo do pedido", 2150, 0, "Clínica Vitta"), l("i", "despesa", "Faca 2 bocas", 291, -6), l("j", "receita", "Parcela 2/2", 1800, -9, "Maurício")]
       const c2 = { ...cfg, producao: { ...(cfg.producao ?? {}), fornecedores: [{ id: "f1", nome: "Jerograf", ativo: true, servicos: {} }], movimentos: [{ id: "m1", pedidoKey: "x", pedidoLabel: "ORC-2026-102", fornecedorId: "f1", etapa: "impressao", enviadoEm: d(-3), prazoPrevisto: d(3) }] } }
-      return <div style={{ height: "100vh" }}><CalendarioView kanban={kb as never} lancamentos={ls as never} config={c2 as never} onAbrirCard={() => {}} /></div>
+      return <div style={{ height: "100vh" }}><CalendarioView kanban={kb as never} lancamentos={ls as never} config={c2 as never} onAbrirCard={() => {}} onAtualizarLancamento={() => {}} google={false} /></div>
     }
     case "grandes": case "grandes-m": case "grandes-editar": return <div className="p-4 max-w-3xl"><GrandesNegociosCard onAbrirConversa={() => {}} /></div>
     case "fornecedores-receber": case "fornecedores-receber-m": return pagina(<FornecedoresView config={cfg} kanban={dados.kanban} lancamentos={lancs} historico={dados.historico} onSave={setCfg} />)
