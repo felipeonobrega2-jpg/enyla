@@ -92,3 +92,52 @@ export function porDia(ev: EventoCalendario[]): Map<string, EventoCalendario[]> 
   for (const e of ev) { const l = m.get(e.data); if (l) l.push(e); else m.set(e.data, [e]) }
   return m
 }
+
+// ── Agenda (visão de bater o olho) ───────────────────────────────────────────
+export const somarDiasIso = (dataIso: string, n: number) => { const d = new Date(`${dataIso}T12:00:00`); d.setDate(d.getDate() + n); return iso(d) }
+
+export type ResumoAgenda = {
+  hoje: number
+  entregasSemana: number
+  receberSemana: { n: number; total: number }
+  pagarSemana: { n: number; total: number }
+  atrasados: { n: number; receber: number; pagar: number }
+}
+/** Números do topo: hoje, próximos 7 dias (hoje incluído) e o que já passou da data. */
+export function resumoAgenda(ev: EventoCalendario[], hoje: string): ResumoAgenda {
+  const fim = somarDiasIso(hoje, 6)
+  const semana = ev.filter(e => e.data >= hoje && e.data <= fim)
+  const soma = (l: EventoCalendario[]) => l.reduce((s, e) => s + (e.valor ?? 0), 0)
+  const rec = semana.filter(e => e.tipo === "receber"), pag = semana.filter(e => e.tipo === "pagar")
+  const atr = ev.filter(e => e.atrasado && e.tipo !== "google")
+  return {
+    hoje: ev.filter(e => e.data === hoje).length,
+    entregasSemana: semana.filter(e => e.tipo === "entrega").length,
+    receberSemana: { n: rec.length, total: soma(rec) },
+    pagarSemana: { n: pag.length, total: soma(pag) },
+    atrasados: { n: atr.length, receber: soma(atr.filter(e => e.tipo === "receber")), pagar: soma(atr.filter(e => e.tipo === "pagar")) },
+  }
+}
+
+/** Dias da agenda: de `hoje` até `hoje + dias - 1`, só os que têm algo (hoje sempre aparece). Atrasados ficam fora. */
+export function diasDaAgenda(ev: EventoCalendario[], hoje: string, dias: number): { data: string; eventos: EventoCalendario[] }[] {
+  const fim = somarDiasIso(hoje, dias - 1)
+  const m = porDia(ev.filter(e => e.data >= hoje && e.data <= fim))
+  if (!m.has(hoje)) m.set(hoje, [])
+  return [...m.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([data, eventos]) => ({ data, eventos }))
+}
+
+/** Entradas e saídas de um dia (para o rodapé da célula e o cabeçalho do dia). */
+export function totaisDoDia(ev: EventoCalendario[]): { entra: number; sai: number } {
+  return {
+    entra: ev.filter(e => e.tipo === "receber").reduce((s, e) => s + (e.valor ?? 0), 0),
+    sai: ev.filter(e => e.tipo === "pagar").reduce((s, e) => s + (e.valor ?? 0), 0),
+  }
+}
+
+/** "R$ 850", "R$ 1,2 mil", "R$ 15 mil". */
+export function valorCurto(n: number): string {
+  if (n < 1000) return `R$ ${Math.round(n).toLocaleString("pt-BR")}`
+  const mil = n / 1000
+  return `R$ ${mil.toLocaleString("pt-BR", { maximumFractionDigits: mil < 10 ? 1 : 0 })} mil`
+}
