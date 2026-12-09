@@ -12,6 +12,7 @@ import { aplicarOptOut, podeTransicionar, type EtapaFunil } from "./prospector"
 import { chaveTelefone, dentroDoHorario } from "./prospectorEnvio"
 import { prospectoExcluido, registrar, MOTIVO_FORA_DA_JANELA } from "./ordemProspecto"
 import type { ProspectoDoJid } from "./prospectorTrava"
+import { compactarEsquema, restaurarNulos } from "./esquemaCompacto"
 import { ESQUEMA_EXTRACAO, aplicarRascunho, faltaDoRascunho, mesclarRascunho, novoRascunho, rascunhoDoProspecto, resumoDoRascunho, temDado, type Extraido } from "./rascunhoParceiro"
 import type { CadastroParceiro } from "./parceiros"
 import type { Bloco } from "./pedidoAtendente"
@@ -144,11 +145,11 @@ async function extrair(apiKey: string, ms: Msg[], blocos: Bloco[]): Promise<Extr
   try {
     const resp = await clienteClaude(apiKey, "atendente_parceiro").beta.messages.create({
       model: MODELO, max_tokens: 1500,
-      output_config: { effort: "low", format: { type: "json_schema", schema: ESQUEMA_EXTRACAO } },
+      output_config: { effort: "low", format: { type: "json_schema", schema: compactarEsquema(ESQUEMA_EXTRACAO) } },
       system: `Você lê a conversa de WhatsApp (e imagens ou PDF de folheto ou tabela) de uma gráfica que pode virar parceira da ENYLA e extrai os dados do cadastro de parceiro. Preencha SOMENTE o que a gráfica disse ou mostrou; o que ela não disse fica null. Nunca invente nem deduza. Só o que a GRÁFICA escreveu conta (mensagens da ENYLA não são dado dela). Serviços: escolha o id mais próximo do que ela faz (acabamento e manuseio manuais: "colagem" ou "outro" com "qual"). Valores em reais como número (sem R$); prazo em dias úteis; formato máximo em cm (formatoL × formatoA); cobranca só se ela disse como cobra.`,
       messages: [{ role: "user", content: [...blocos, { type: "text", text: `Conversa recente:\n${ms.map(m => `${m.from_me ? "ENYLA" : "Gráfica"}: ${String(m.corpo ?? `[${m.tipo ?? "mídia"}]`).slice(0, 800)}`).join("\n")}` }] }],
     })
-    return JSON.parse(resp.content.flatMap(c => c.type === "text" ? [c.text] : []).join("")) as Extraido
+    return restaurarNulos(ESQUEMA_EXTRACAO, JSON.parse(resp.content.flatMap(c => c.type === "text" ? [c.text] : []).join(""))) as Extraido
   } catch { return null }
 }
 
