@@ -19,6 +19,7 @@ import { talvezPedirMedida } from "@/app/lib/pedirMedidaServidor"
 import { talvezResumoDoDia } from "@/app/lib/animarServidor"
 import { talvezMoverRegistroAntigo } from "@/app/lib/agenteAuto"
 import { talvezClassificarLeads, talvezAvisarMqlEsperando } from "@/app/lib/classificarLeadServidor"
+import { ctwaClidDoPayload } from "@/app/lib/anuncioClique"
 import { talvezAvisarOrcamentoAtrasando } from "@/app/lib/hojeServidor"
 
 // Espera do modo automático (o lead termina de digitar) + resposta da IA + envio.
@@ -91,6 +92,9 @@ export async function POST(req: NextRequest) {
       if (data?.key?.id && novas.has(data.key.id) && !data.key.fromMe && /externalAdReply|conversionSource|"ctwa/i.test(JSON.stringify(data))) {
         const { data: salva } = await supabase.from("whatsapp_mensagens").select("jid").eq("id", data.key.id).maybeSingle()
         if (salva?.jid) await supabase.from("whatsapp_conversas").update({ campanha: JSON.stringify({ canal: "anuncio", entrada: new Date().toISOString() }) }).eq("jid", salva.jid).is("campanha", null)
+        // Guarda só o identificador do clique (ctwaClid ou sourceId), uma vez, na primeira mensagem do anúncio. Coluna aditiva: se faltar, ignora.
+        const clid = ctwaClidDoPayload(data)
+        if (salva?.jid && clid) await Promise.resolve(supabase.from("whatsapp_conversas").update({ ctwa_clid: clid }).eq("jid", salva.jid).is("ctwa_clid", null)).catch(() => null)
       }
       // Frase pronta do anúncio (o jeito que quase sempre identifica o lead): marca na hora
       else if (data?.key?.id && novas.has(data.key.id) && !data.key.fromMe && !deveIgnorar(data.key.remoteJid ?? "")) {
