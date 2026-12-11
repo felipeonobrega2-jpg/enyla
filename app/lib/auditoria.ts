@@ -87,6 +87,8 @@ export function auditar(a: {
 
   // ── Financeiro ───────────────────────────────────────────────────────────
   const recentes = a.lancamentos.filter(l => dentro(l.dataPagamento ?? l.dataVencimento, desde))
+  // Estornado (desativado) fica no livro, mas não conta: fora do vencido e do duplicado
+  const recentesVivos = recentes.filter(l => !l.estornadoEm)
   regra("lancamento_orfao", "Lançamento ligado a pedido que não existe", "financeiro", "media",
     "O lançamento aponta para um pedido apagado. O dinheiro fica fora do pedido certo.",
     a.lancamentos.filter(l => l.cardId && !cardPorId.has(l.cardId)).map(l => ({
@@ -107,13 +109,13 @@ export function auditar(a: {
   regra("vencido_em_aberto", "Vencido e ainda em aberto", "financeiro", "media",
     "Venceu há mais de 3 dias e continua em aberto: ou foi pago e não deu baixa, ou está atrasado de verdade. Os dois mudam o caixa.",
     // Conta corrente com fornecedor (Jerograf, forma "conta") não tem vencimento: é saldo devedor pago aos poucos
-    recentes.filter(l => l.status !== "pago" && l.formaPagamento !== "conta" && l.categoria !== "pix_link" && l.categoria !== "sobra" && l.dataVencimento && venceuHa(l) > 3).map(l => ({
+    recentesVivos.filter(l => l.status !== "pago" && l.formaPagamento !== "conta" && l.categoria !== "pix_link" && l.categoria !== "sobra" && l.dataVencimento && venceuHa(l) > 3).map(l => ({
       id: `vencido_em_aberto:${l.id}:${l.dataVencimento}`, regra: "vencido_em_aberto", titulo: l.descricao || (l.nomeCliente ?? "Lançamento"),
       detalhe: `${l.tipo === "receita" ? "A receber" : "A pagar"} ${brl(l.valor)} · venceu ${dataBR(l.dataVencimento)} (${venceuHa(l)} dias)`, valor: l.valor, ref: { lancamentoId: l.id, cardId: l.cardId }, data: l.dataVencimento,
     })))
-  const chaveDup = (l: LancamentoFinanceiro) => [l.tipo, Math.round(l.valor * 100), (l.dataPagamento ?? l.dataVencimento ?? "").slice(0, 10), norm(l.descricao ?? ""), l.cardId ?? ""].join("|")
+  const chaveDup = (l: LancamentoFinanceiro) => [l.tipo, Math.round(l.valor * 100), (l.dataPagamento ?? l.dataVencimento ?? "").slice(0, 10), norm(l.descricao ?? ""), l.cardId ?? "", l.loteId ?? l.loteNumero ?? ""].join("|")
   const grupos = new Map<string, LancamentoFinanceiro[]>()
-  for (const l of recentes) if (ok(l.valor) && l.valor > 0) grupos.set(chaveDup(l), [...(grupos.get(chaveDup(l)) ?? []), l])
+  for (const l of recentesVivos) if (ok(l.valor) && l.valor > 0) grupos.set(chaveDup(l), [...(grupos.get(chaveDup(l)) ?? []), l])
   // Cada um com o seu próprio movimento no banco = foram duas compras de verdade (dois pedágios no mesmo dia)
   const txDoLanc = new Map<string, string>()
   for (const t of a.transacoes) for (const id of t.lancamento_ids ?? []) if ((t.lancamento_ids?.length ?? 0) === 1) txDoLanc.set(id, t.id)
@@ -124,6 +126,45 @@ export function auditar(a: {
       id: `lancamento_duplicado:${g.map(l => l.id).sort().join(",")}`, regra: "lancamento_duplicado", titulo: g[0].descricao || "Lançamento",
       detalhe: `${g.length}× ${brl(g[0].valor)} em ${dataBR(g[0].dataPagamento ?? g[0].dataVencimento)}`, valor: g[0].valor * (g.length - 1), ref: { lancamentoId: g[1].id, cardId: g[0].cardId }, data: g[0].dataPagamento ?? g[0].dataVencimento,
     })))
+  // ── A receber fantasma ───────────────────────────────────────────────────
+  const vivasReceita = a.lancamentos.filter(l => l.tipo === "receita" && !l.estornadoEm && l.formaPagamento !== "conta" && ok(l.valor))
+  const abertas = (l: LancamentoFinanceiro) => l.status !== "pago" && l.categoria !== "pix_link"
+  // Um pedido é um lote (vários cards): agrupa por loteId, ou loteNumero sem id; card sem lote é um grupo só dele
+  const lotes = new Map<string, KanbanCard[]>()
+  for (const c of a.cards) {
+    const k = c.loteId ? `lote:${c.loteId}` : c.loteNumero ? `lote#:${c.loteNumero}` : `card:${c.id}`
+    lotes.set(k, [...(lotes.get(k) ?? []), c])
+  }
+  // Lançamentos do lote, cada um contado uma vez só
+  const doLote = (cs: KanbanCard[]) => vivasReceita.filter(l => cs.some(c => l.cardId === c.id || (!l.cardId && (
+    (!!c.loteId && l.loteId === c.loteId) || (!!c.loteNumero && l.loteNumero === c.loteNumero) || (!!c.numero && l.cardNumero === c.numero)))))
+  const chaveLote = (k: string) => k.startsWith("card:") ? k.slice(5) : k
+  const tituloLote = (cs: KanbanCard[]) => cs.length > 1 ? `${cs.map(c => c.numero).join(" + ")} · ${cs[0].nomeCliente}` : nomeCard(cs[0])
+  regra("receber_maior_que_saldo", "A receber maior que o saldo do pedido", "financeiro", "media",
+    "O que está em aberto para receber é maior que o saldo do pedido (valor + sobras − recebido, somando o lote). Provável cobrança em dobro ou que já foi paga por fora.",
+    [...lotes.entries()].flatMap(([k, todos]) => {
+      const ganhos = todos.filter(c => fechado(c) && ok(c.preco))
+      const valor = ganhos.reduce((t, c) => t + c.preco, 0)
+      if (valor <= 0) return []
+      const ls = doLote(todos)
+      const emAberto = ls.filter(abertas).reduce((t, l) => t + l.valor, 0)
+      if (emAberto <= 0) return []
+      const sobras = ls.filter(l => l.categoria === "sobra").reduce((t, l) => t + l.valor, 0)
+      const recebido = ls.filter(l => l.status === "pago").reduce((t, l) => t + l.valor, 0)
+      const saldo = Math.max(0, valor + sobras - recebido)
+      if (emAberto - saldo <= tolerancia(valor)) return []
+      return [{ id: `receber_maior_que_saldo:${chaveLote(k)}:${Math.round(emAberto)}`, regra: "receber_maior_que_saldo", titulo: tituloLote(ganhos),
+        detalhe: `A receber ${brl(emAberto)} · saldo do pedido ${brl(saldo)} (valor ${brl(valor)} + sobras ${brl(sobras)} − recebido ${brl(recebido)})`, valor: emAberto - saldo, ref: { cardId: ganhos[0].id, cardNumero: ganhos[0].numero }, data: ganhos[0].dataFechamento ?? ganhos[0].data }]
+    }))
+  regra("receber_de_pedido_perdido", "A receber de pedido perdido", "financeiro", "alta",
+    "Há dinheiro a receber em aberto de um pedido perdido ou cancelado (todos os cards do lote perdidos; inclui lançamento ligado só pelo lote ou número). Ou o pedido não foi perdido, ou a cobrança é fantasma.",
+    [...lotes.entries()].flatMap(([k, cs]) => {
+      if (!cs.every(c => c.coluna === COL_PERDIDO)) return []
+      const ab = doLote(cs).filter(abertas)
+      const total = ab.reduce((t, l) => t + l.valor, 0)
+      return total > 0 ? [{ id: `receber_de_pedido_perdido:${chaveLote(k)}:${Math.round(total)}`, regra: "receber_de_pedido_perdido", titulo: tituloLote(cs),
+        detalhe: `${brl(total)} a receber em pedido perdido (${ab.length} lançamento${ab.length > 1 ? "s" : ""})`, valor: total, ref: { cardId: cs[0].id, cardNumero: cs[0].numero, lancamentoId: ab[0].id }, data: cs[0].data }] : []
+    }))
   regra("despesa_sem_categoria", "Despesa sem categoria", "financeiro", "baixa",
     "Sem categoria, a despesa não aparece no lugar certo do DRE e dos gastos.",
     recentes.filter(l => l.tipo === "despesa" && !l.categoria).map(l => ({
