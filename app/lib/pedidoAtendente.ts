@@ -10,6 +10,7 @@ import { nomeParaChamar } from "./nomeDePessoa"
 import { clienteDaConversa, ligacaoForte, type Vinculos } from "./vinculoWhatsapp"
 import { nomeChave } from "./negocio"
 import { blocoPagamentoParaIA, type Recebimento } from "./recebimento"
+import { compactarEsquema } from "./esquemaCompacto"
 import { COLUNAS_KANBAN, COL_PERDIDO, COL_FECHADO, COL_ENTREGUE } from "../types"
 
 export const ESQUEMA = {
@@ -96,6 +97,8 @@ export const ESQUEMA = {
     pode_enviar_sozinho: { type: "boolean", description: "true só se a resposta é segura para sair sem o Felipe revisar (filtro, primeira pergunta, pedido mínimo, levantar dados, orientar lead pequeno). false para qualquer decisão dele." },
   },
 } as const
+// O que vai para a API: texto-ou-null como texto simples (a Anthropic recusa o esquema inteiro por tamanho)
+export const ESQUEMA_API = compactarEsquema(ESQUEMA)
 
 export type Bloco = { type: "image"; source: { type: "base64"; media_type: "image/jpeg" | "image/png" | "image/webp" | "image/gif"; data: string } }
   | { type: "document"; source: { type: "base64"; media_type: "application/pdf"; data: string } }
@@ -230,7 +233,7 @@ ${REGRA_PRODUTO}` : ""
   return {
     model: p.modelo, max_tokens: 6000,
     // "medium": pensa antes de responder (entender o lead e decidir como o Felipe); "low" respondia raso
-    output_config: { effort: "medium" as const, format: { type: "json_schema" as const, schema: ESQUEMA } },
+    output_config: { effort: "medium" as const, format: { type: "json_schema" as const, schema: ESQUEMA_API } },
     // 1 hora: os leads chegam espaçados e o manual (guia + filtro + aprendido) tem ~12 mil tokens
     system: [
       { type: "text" as const, text: aprendido ? `${system}\n\n${aprendido}` : system, cache_control: { type: "ephemeral" as const, ttl: "1h" as const } },

@@ -3083,7 +3083,15 @@ export default function Home() {
                 margemPorCampanha={margemPorCampanha}
               />
           ) : view === "calendario" ? (
-            <CalendarioView kanban={kanban} lancamentos={lancamentosOffset} config={config} onAbrirCard={abrirDetalheCard} />
+            <CalendarioView kanban={kanban} lancamentos={lancamentosOffset} config={config} onAbrirCard={abrirDetalheCard}
+              onAtualizarLancamento={(id, mudancas) => {
+                setLancamentos(prev => prev.map(x => x.id === id ? { ...x, ...mudancas } : x))
+                fetch(`/api/lancamentos/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(mudancas) })
+                  .then(r => { if (!r.ok) r.json().then(d => alert(`Erro ao atualizar lançamento: ${d.error ?? r.status}`)) })
+                  .catch(() => alert("Sem conexão: a mudança não foi salva. Recarregue e tente de novo."))
+                if (mudancas.status === "pago") showToast("Baixa registrada no Financeiro")
+                else if (mudancas.dataVencimento) showToast(`Remarcado para ${mudancas.dataVencimento.split("-").reverse().join("/")}`)
+              }} />
           ) : view === "entregas" ? (
             <EntregasView key={entregasPrefill ? JSON.stringify(entregasPrefill) : "entregas"} config={config} kanban={kanban} lancamentos={lancamentosOffset} clientes={clientes} isDark={isDark}
               prefill={entregasPrefill}
