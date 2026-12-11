@@ -19,7 +19,8 @@ import { gravarNoConfig, perfilDaResposta, registrarPerguntaVb, tratarRespostaVb
 import { ehLeadOffset, faltaParaFichaOffset, temEstrelaPerto, travaOffset } from "./offsetRoteiro"
 import { PREFIXO_PERTO } from "./perto"
 import { copiouDadosAntigos, type Recebimento } from "./recebimento"
-import { arquivosDoCliente, contextoDaConversa, historicoDaConversa, pedidoAtendente, type Bloco } from "./pedidoAtendente"
+import { arquivosDoCliente, contextoDaConversa, historicoDaConversa, pedidoAtendente, ESQUEMA, type Bloco } from "./pedidoAtendente"
+import { restaurarNulos } from "./esquemaCompacto"
 
 
 export type ResultadoAtendente = Atendimento & { momento?: "agora" | "com_ele" | "sem_pressa" | "nao_atende"; lead: LeadAvaliado; pode_enviar_sozinho: boolean; contraproposta?: { total: number | null; unitario: number | null } | null; uso?: { entrada: number; cache: number; gravouCache: number; saida: number } }
@@ -156,7 +157,7 @@ export async function atender(jid: string, opts: { cfg?: Cfg; automatico?: boole
   if (r.stop_reason === "refusal") return { ok: false, erro: "A IA não pôde responder a esse pedido.", status: 422 }
   const texto = r.content.flatMap(b => b.type === "text" ? [b.text] : []).join("")
   let a: Omit<ResultadoAtendente, "ultimaId">
-  try { a = JSON.parse(texto) } catch { return { ok: false, erro: "A IA respondeu fora do formato. Tente de novo.", status: 502 } }
+  try { a = restaurarNulos(ESQUEMA, JSON.parse(texto)) } catch { return { ok: false, erro: "A IA respondeu fora do formato. Tente de novo.", status: 502 } }
   if (a.resposta) a.resposta = corrigirCumprimento(a.resposta)
   // Dados bancários antigos (banco, agência, conta) copiados do histórico: nunca saem sozinhos; o Felipe revisa
   if (a.resposta && copiouDadosAntigos(a.resposta, cfg.recebimento)) {

@@ -14,6 +14,9 @@ export type FinanceiroAndar = {
 
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 
+// Lançamento estornado/desativado (estornadoEm) não conta como recebido nem pago: a foto da diretoria usa o mesmo corte de ?o=financeiro.
+export const semEstornados = (lancamentos: LancamentoFinanceiro[]) => lancamentos.filter(l => !l.estornadoEm)
+
 export function financeiroDoAndar(kanban: KanbanCard[], lancamentos: LancamentoFinanceiro[], saldoContas: number | null = null, hoje = new Date(), extra: { negocios?: NegocioComissao[]; pedidosDigitais?: PedidoParaReceber[] } = {}): FinanceiroAndar {
   const offset = lancamentos.filter(l => (l.unidade ?? "offset") === "offset" && l.formaPagamento !== "conta")
   const digital = lancamentos.filter(l => l.unidade === "digital")
