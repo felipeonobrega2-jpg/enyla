@@ -24,15 +24,18 @@ vi.mock("@/app/lib/bancoServidor", () => ({ aplicar: aplicarMock }))
 vi.mock("@/app/lib/supabase", () => ({
   supabase: {
     from: (t: string) => {
-      let op = "select"; let v: unknown; let id: unknown
+      let op = "select"; let v: unknown; let id: unknown; let cont: { c: string; x: unknown[] } | null = null
       const q: Record<string, unknown> = {}
       q.select = () => q
       q.eq = (_c: string, x: unknown) => { id = x; return q }
+      q.contains = (c: string, x: unknown[]) => { cont = { c, x }; return q }
       q.insert = (x: unknown) => { op = "insert"; v = x; return q }
       q.update = (x: unknown) => { op = "update"; v = x; return q }
       q.delete = () => { op = "delete"; return q }
       q.maybeSingle = async () => { if (op !== "select") estado.ops.push({ t, op, v }); return { data: (estado.linhas[t] ?? []).find(l => l.id === id) ?? null, error: null } }
-      q.then = (ok: (r: unknown) => unknown) => { estado.ops.push({ t, op, v }); return ok({ data: null, error: null }) }
+      q.then = (ok: (r: unknown) => unknown) => {
+        if (op === "select" && cont) { const k = cont; return ok({ data: (estado.linhas[t] ?? []).filter(l => k.x.every(e => ((l[k.c] as unknown[]) ?? []).includes(e))), error: null }) }
+        estado.ops.push({ t, op, v }); return ok({ data: null, error: null }) }
       return q
     },
   },
@@ -225,6 +228,61 @@ describe("escrita financeira do CFO", () => {
       const r = await pedir({ acao: "conciliacao", operacao: "desfazer", txId: "T2" })
       expect(r.status).toBe(200); expect((await r.json()).lancamentos).toEqual({ estornados: ["L1"] })
       semDelete()
+    })
+  })
+
+  describe("conciliacao dividir", () => {
+    const div = (c: Record<string, unknown> = {}) => pedir({ acao: "conciliacao", operacao: "dividir", lancamentoId: "R1", partes: [{ valor: 60, loteNumero: "10" }, { valor: 40.005, loteNumero: "11", descricao: "Parte B" }], ...c })
+    const gravTx = () => estado.ops.filter(o => o.t === "banco_transacoes" && o.op === "update").map(o => o.v as Record<string, unknown>)
+    const inserts = () => estado.ops.filter(o => o.t === "LancamentoFinanceiro" && o.op === "insert").flatMap(o => o.v as Record<string, unknown>[])
+    beforeEach(() => {
+      estado.linhas.LancamentoFinanceiro.push({ id: "R1", tipo: "receita", status: "pago", valor: 100, descricao: "Pix Maurício", dataVencimento: "2026-12-02", dataPagamento: "2026-12-03", contaId: "c1", formaPagamento: "pix", obs: "x" })
+      estado.linhas.banco_transacoes.push({ id: "TX1", estado: "vinculada", lancamento_ids: ["A", "R1"], contraparte_doc: "1", bruto: {}, historico: [] }, { id: "TX2", estado: "pendente", lancamento_ids: ["Z"] })
+    })
+    it("troca o original pelas partes, herda campos, estorna o original e registra", async () => {
+      const r = await div(); const j = await r.json()
+      expect(r.status).toBe(200); semDelete(); expect(aplicarMock).not.toHaveBeenCalled()
+      const ins = inserts(); expect(ins).toHaveLength(2)
+      expect(ins[0]).toMatchObject({ tipo: "receita", status: "pago", dataVencimento: "2026-12-02", dataPagamento: "2026-12-03", contaId: "c1", formaPagamento: "pix", valor: 60, loteNumero: "10", descricao: "Pix Maurício" })
+      expect(ins[1]).toMatchObject({ valor: 40.005, descricao: "Parte B" })
+      const g = gravTx(); expect(g).toHaveLength(1)
+      expect(g[0].lancamento_ids).toEqual(["A", ins[0].id, ins[1].id]); expect(g[0]).not.toHaveProperty("estado")
+      const h = (g[0].historico as { acao: string; detalhe: string }[]).at(-1)!
+      expect(h.acao).toBe("dividido"); expect(JSON.parse(h.detalhe)).toMatchObject({ original: "R1", por: "cfo", valorOriginal: 100 })
+      const est = estado.ops.find(o => o.t === "LancamentoFinanceiro" && o.op === "update")!.v as Record<string, unknown>
+      expect(est.estornadoEm).toBeTruthy(); expect(String(est.obs)).toContain("dividido em 2 partes")
+      expect((estado.cfg.edicoesLancamento as { campo: string; lancamentoId: string; autor: string }[])[0]).toMatchObject({ campo: "dividido", lancamentoId: "R1", autor: "cfo" })
+      expect(JSON.stringify(j)).not.toMatch(/contraparte_doc|bruto/); expect(j.lancamentos.estornado).toBe("R1")
+    })
+    it("sem vínculo com Pix divide do mesmo jeito", async () => {
+      estado.linhas.banco_transacoes = []
+      expect((await div()).status).toBe(200); expect(inserts()).toHaveLength(2); expect(gravTx()).toEqual([])
+    })
+    it("soma diferente: 400 e nada gravado", async () => {
+      const r = await div({ partes: [{ valor: 60 }, { valor: 39.98 }] })
+      expect(r.status).toBe(400); expect(estado.ops).toEqual([]); expect(estado.cfg.edicoesLancamento).toBeUndefined()
+    })
+    it("400 (poucas partes, valor, categoria inválida) e 404/409 sem gravar", async () => {
+      for (const c of [{ partes: [{ valor: 100 }] }, { partes: [{ valor: 50 }, { valor: "50" }] }, { partes: [{ valor: 50, categoria: "inventada" }, { valor: 50 }] }, { lancamentoId: "" }]) expect((await div(c)).status, JSON.stringify(c)).toBe(400)
+      expect((await div({ lancamentoId: "nada" })).status).toBe(404)
+      estado.linhas.LancamentoFinanceiro.push({ id: "R2", valor: 100, estornadoEm: "2026-12-01T00:00:00Z" })
+      expect((await div({ lancamentoId: "R2" })).status).toBe(409)
+      expect(estado.ops).toEqual([])
+    })
+    it("categoria válida passa", async () => {
+      estado.cfg.categoriasReceita = [{ id: "vendas", nome: "Vendas" }]
+      expect((await div({ partes: [{ valor: 50, categoria: "vendas" }, { valor: 50 }] })).status).toBe(200)
+    })
+    it("CFO e CTO podem; as demais chaves recebem 403", async () => {
+      estado.diretor = "cto"; expect((await div()).status).toBe(200)
+      for (const d of ["coo", "cco", "cmo"]) { estado.ops = []; estado.diretor = d; expect((await div()).status, d).toBe(403); expect(estado.ops).toEqual([]) }
+    })
+    it("ajuda documenta dividir para CFO e CTO", async () => {
+      for (const d of ["cfo", "cto"]) {
+        estado.diretor = d
+        const s = JSON.stringify((await (await GET(new NextRequest("http://x/api/externo", { headers: { authorization: "Bearer k" } }))).json()).escrita)
+        expect(s, d).toContain("operacao:'dividir'")
+      }
     })
   })
 
