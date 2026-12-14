@@ -17,7 +17,7 @@ export const maxDuration = 60
 //   POST { simular: true }   → roda o agente nos leads mais recentes e mostra o que ele mandaria (não envia nada)
 // (Rota protegida pelo login.)
 
-type Cfg = { agenteAuto?: AgenteAuto; agenteLog?: RegistroAgente[]; filtroLeads?: string; conhecimentoAgente?: Conhecimento[]; agenteAprendeuEm?: string }
+type Cfg = { agenteAuto?: AgenteAuto; followupAuto?: { ligado: boolean }; agenteLog?: RegistroAgente[]; filtroLeads?: string; conhecimentoAgente?: Conhecimento[]; agenteAprendeuEm?: string }
 
 export type Taxa = { passo: string; enviados: number; responderam: number }
 
@@ -38,14 +38,14 @@ export async function GET() {
   const doRegistro = await lerRegistros()
   if (doRegistro) cfg.agenteLog = doRegistro
   const log = cfg.agenteLog ?? []
-  return NextResponse.json({ auto: cfg.agenteAuto ?? { ligado: false }, log: log.slice(0, 80), taxas: await taxas(log), conhecimento: cfg.conhecimentoAgente ?? [], aprendeuEm: cfg.agenteAprendeuEm ?? null,
+  return NextResponse.json({ auto: cfg.agenteAuto ?? { ligado: false }, followup: cfg.followupAuto?.ligado !== false, log: log.slice(0, 80), taxas: await taxas(log), conhecimento: cfg.conhecimentoAgente ?? [], aprendeuEm: cfg.agenteAprendeuEm ?? null,
     estilo: (() => { const e = (cfg as { estiloFelipe?: import("@/app/lib/estilo").EstiloFelipe }).estiloFelipe; return e ? { n: e.n, em: e.em, mediaChars: e.mediaChars, pctEmoji: e.pctEmoji, emojis: e.emojis, aberturas: e.aberturas, vocativos: e.vocativos ?? [] } : null })() })
 }
 
 export type Simulacao = { jid: string; nome: string | null; ultima: string; perfil: PerfilLead; quantidade: number | null; motivo: string; resposta: string; enviaria: boolean; trava: string | null }
 
 export async function POST(req: NextRequest) {
-  const b = await req.json().catch(() => ({})) as Partial<AgenteAuto> & { simular?: boolean; etiquetasWhatsapp?: number; aprender?: number; tirarConhecimento?: string; ensinar?: { texto?: string; tema?: string } }
+  const b = await req.json().catch(() => ({})) as Partial<AgenteAuto> & { followupLigado?: boolean; simular?: boolean; etiquetasWhatsapp?: number; aprender?: number; tirarConhecimento?: string; ensinar?: { texto?: string; tema?: string } }
   // Aprender agora com as suas conversas dos últimos N dias (padrão 1)
   if (typeof b.aprender === "number") {
     const r = await aprenderComConversas(new Date(Date.now() - Math.min(7, Math.max(1, b.aprender)) * 86_400_000).toISOString())
@@ -71,6 +71,10 @@ export async function POST(req: NextRequest) {
   }
   // Etiquetas do sistema → WhatsApp Business, uma página por chamada (a tela repete até acabar)
   if (typeof b.etiquetasWhatsapp === "number") return NextResponse.json(await enviarEtiquetasAoWhatsapp(b.etiquetasWhatsapp))
+  if (typeof b.followupLigado === "boolean") {
+    await gravarCampos({ followupAuto: { ligado: b.followupLigado } })
+    return NextResponse.json({ followup: b.followupLigado })
+  }
   if (!b.simular) {
     const { data } = await lerConfigLinha()
     const d = (data?.data ?? {}) as Record<string, unknown> & Cfg

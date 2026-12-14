@@ -42,6 +42,8 @@ export async function devolverEnvioDireto(diretor: string, dia = diaSP()): Promi
 export async function travasAntesDeRedigir(func: Pick<Funcionario, "id">, lead: Lead): Promise<Recusa | null> {
   const { lerCfg } = await import("./agenteAuto")
   const cfg = await lerCfg()
+  if (func.id === "followup" && (cfg as { followupAuto?: { ligado?: boolean } }).followupAuto?.ligado === false)
+    return { recusa: true, status: 409, motivo: "follow-up desligado", saida: "Nada foi enviado nem criado: follow-up desligado." }
   if (!cfg.agenteAuto?.ligado || !dentroDoHorario(cfg.agenteAuto.horario) || (func.id === "followup" && !horarioDeFollowUp()))
     return { recusa: true, status: 409, motivo: MOTIVO_FORA_DO_HORARIO, saida: `Nada foi enviado nem criado: ${MOTIVO_FORA_DO_HORARIO}. Tente de novo dentro do horário.` }
   if (lead.jid.endsWith("@g.us")) return { recusa: true, status: 400, motivo: "conversa de grupo", saida: "Conversa de grupo: nada foi enviado." }

@@ -60,7 +60,7 @@ const MIN_ENTRE_RODADAS = 6          // follow-ups: no máximo uma rodada a cada
 const HORAS_REPOUSO_TENTATIVA = 3     // tentado (enviou ou pulou): sai da frente por 3 h, para a fila andar
 
 export type Registro = RegistroAgente & { ids?: string[] }
-export type CfgAgente = { pedidosDigitais?: PedidoDigital[]; digital?: RegraDigital; agenteAuto?: AgenteAuto; agenteLog?: Registro[]; agenteMarcos?: Marcos; filtroLeads?: string; etiquetasWhatsapp?: { nome: string; cor: string }[]; agenteFollowupEm?: string; agenteSemCreditoEm?: string; agenteRetomadaEm?: string; agenteRetomadas?: string[]; agenteIds?: string[]; agenteTratadas?: string[] }
+export type CfgAgente = { pedidosDigitais?: PedidoDigital[]; digital?: RegraDigital; agenteAuto?: AgenteAuto; followupAuto?: { ligado?: boolean }; agenteLog?: Registro[]; agenteMarcos?: Marcos; filtroLeads?: string; etiquetasWhatsapp?: { nome: string; cor: string }[]; agenteFollowupEm?: string; agenteSemCreditoEm?: string; agenteRetomadaEm?: string; agenteRetomadas?: string[]; agenteIds?: string[]; agenteTratadas?: string[] }
 export type Conversa = { jid: string; nome: string | null; telefone: string | null; etiquetas: string[] | null; status_lead: string | null }
 
 // O registro do agente e os ids das mensagens dele vêm das tabelas próprias (quando existem); o resto, da configuração
@@ -1036,6 +1036,7 @@ export async function talvezFollowUps(): Promise<string> {
   ultimaRodadaLocal = Date.now()
   const cfg = await lerCfg()
   if (!cfg.agenteAuto?.ligado) return "agente desligado"
+  if (cfg.followupAuto?.ligado === false) return "follow-up desligado"   // interruptor próprio; ausente = ligado
   if (!horarioDeFollowUp() || !dentroDoHorario(cfg.agenteAuto.horario)) return "fora do horário"
   if (!await pegarRodada("agenteFollowupEm", MIN_ENTRE_RODADAS)) return "rodada já feita"
   await followUps(cfg)
