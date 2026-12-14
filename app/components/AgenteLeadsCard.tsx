@@ -20,6 +20,8 @@ export default function AgenteLeadsCard({ filtro, onFiltro }: { filtro?: string;
   const [sim, setSim] = useState<Simulacao[] | null>(null)
   const [simulando, setSimulando] = useState(false)
   const [mudando, setMudando] = useState(false)
+  const [followup, setFollowup] = useState(true)
+  const [mudandoFollowup, setMudandoFollowup] = useState(false)
   const [vitrine, setVitrine] = useState<string | null>(null)
   const [vitrineSalva, setVitrineSalva] = useState(false)
   const [aviso, setAviso] = useState<string | null>(null)
@@ -30,7 +32,7 @@ export default function AgenteLeadsCard({ filtro, onFiltro }: { filtro?: string;
   const [wa, setWa] = useState<{ rodando: boolean; feitas: number; total: number; msg?: string } | null>(null)
 
   useEffect(() => {
-    fetch("/api/whatsapp/agente").then(r => r.json()).then(d => { setAuto(d.auto); setLog(d.log ?? []); setTaxas(d.taxas ?? []); setConhecimento(d.conhecimento ?? []); setAprendeuEm(d.aprendeuEm ?? null); setEstilo(d.estilo ?? null) }).catch(() => {})
+    fetch("/api/whatsapp/agente").then(r => r.json()).then(d => { setAuto(d.auto); setFollowup(d.followup !== false); setLog(d.log ?? []); setTaxas(d.taxas ?? []); setConhecimento(d.conhecimento ?? []); setAprendeuEm(d.aprendeuEm ?? null); setEstilo(d.estilo ?? null) }).catch(() => {})
   }, [])
 
   async function alternar() {
@@ -39,6 +41,13 @@ export default function AgenteLeadsCard({ filtro, onFiltro }: { filtro?: string;
     const d = await fetch("/api/whatsapp/agente", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ligado: !auto.ligado }) }).then(r => r.json()).catch(() => null)
     if (d?.auto) setAuto(d.auto)
     setMudando(false)
+  }
+
+  async function alternarFollowup() {
+    setMudandoFollowup(true)
+    const d = await fetch("/api/whatsapp/agente", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ followupLigado: !followup }) }).then(r => r.json()).catch(() => null)
+    if (typeof d?.followup === "boolean") setFollowup(d.followup)
+    setMudandoFollowup(false)
   }
 
   async function simular() {
@@ -117,6 +126,17 @@ export default function AgenteLeadsCard({ filtro, onFiltro }: { filtro?: string;
         </div>
         <Botao variante={ligado ? "secundario" : "primario"} disabled={!auto || mudando} onClick={alternar}
           icone={mudando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Power className="w-3.5 h-3.5" />}>{ligado ? "Desligar" : "Ligar"}</Botao>
+      </div>
+
+      {/* Follow-up automático: interruptor próprio (F1, F2, F3 e Sem resposta), separado do Atendente */}
+      <div className={`rounded-xl px-4 py-3 flex items-center gap-3 mb-4 ${followup ? "bg-[rgba(0,147,81,0.08)]" : "bg-[rgba(116,116,128,0.07)]"}`}>
+        <Power className={`w-4 h-4 shrink-0 ${followup ? "text-[#009351]" : "text-[#898892]"}`} />
+        <div className="flex-1 min-w-0">
+          <p className="text-[13px] font-semibold text-[#191625]">Follow-up automático {followup ? "ligado" : "desligado"}</p>
+          <p className="text-[11.5px] text-[#5e5c68]">{followup ? "F1, F2, F3 e Sem resposta saem sozinhos, com o modo automático ligado." : "Parado: o Atendente segue como está, mas nenhum follow-up sai sozinho nem por ordem de diretor."}</p>
+        </div>
+        <Botao variante={followup ? "secundario" : "primario"} disabled={!auto || mudandoFollowup} onClick={alternarFollowup}
+          icone={mudandoFollowup ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Power className="w-3.5 h-3.5" />}>{followup ? "Desligar" : "Ligar"}</Botao>
       </div>
 
       <HorarioDoAgente auto={auto} onSalvo={setAuto} />

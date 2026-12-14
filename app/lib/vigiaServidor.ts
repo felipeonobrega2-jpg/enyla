@@ -161,8 +161,9 @@ const vagasDaRodada = (cfg: Cfg, agora: Date) => {
 async function despachar(msgId: string, ordem: number) {
   const r = await fetch(`${LINK_SISTEMA}/api/whatsapp/webhook/responder?token=${encodeURIComponent(process.env.WHATSAPP_WEBHOOK_SECRET ?? "")}`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ msgId, atrasada: true, atrasoSeg: ordem * 12 }), signal: AbortSignal.timeout(8000),
-  }).catch(() => null)
-  return !!r?.ok
+  }).catch(e => ({ ok: false, status: 0, erro: String(e?.message ?? e).slice(0, 80) }))
+  const status = r ? r.status : 0
+  return { ok: !!r?.ok, status, ...("erro" in (r ?? {}) ? { erro: (r as { erro: string }).erro } : {}) }
 }
 
 // A última mensagem de verdade da conversa (sem o "já te respondo" e as automáticas do WhatsApp Business)
@@ -200,7 +201,7 @@ async function recuperarFila(cfg: Cfg, agora: Date, vagas: { n: number }, despac
   await mudarConfig((d: Cfg) => ({ respostasPendentes: (d.respostasPendentes ?? []).filter(p => !fora(p)) }))
   let ok = 0
   for (const [i, v] of vez.entries()) {
-    if (await despachar(v.msgId, i)) { ok++; despachadas.add(v.p.jid); continue }
+    if ((await despachar(v.msgId, i)).ok) { ok++; despachadas.add(v.p.jid); continue }
     await mudarConfig((d: Cfg) => ({ respostasPendentes: [...(d.respostasPendentes ?? []).filter(p => p.jid !== v.p.jid), v.p] }))
   }
   vagas.n -= ok
@@ -270,21 +271,26 @@ async function cuidarDeQuemEspera(cfg: Cfg & { vigiaTentou?: string[]; esperaAvi
   // em que só segura o que nunca pode sair (preço fora da tabela, fala de robô, não é lead)
   const tentou = new Set((cfg as { vigiaTentouV3?: string[] }).vigiaTentouV3 ?? [])
   const novasTentativas: string[] = []
+  const motivos: { jid: string; motivo: string }[] = []
   const respondidas = despachadas
   let ordem = despachadas.size
   for (const e of lista) {
     if (vagas.n <= 0) break
     if (despachadas.has(e.jid)) continue
     const ult = await ultimaReal(e.jid)
-    if (!ult || ult.from_me || tentou.has(ult.id)) continue
-    novasTentativas.push(ult.id)
-    if (await despachar(ult.id, ordem)) { despachadas.add(e.jid); vagas.n--; ordem++ }
+    if (!ult) { motivos.push({ jid: e.jid, motivo: "sem ult" }); continue }
+    if (ult.from_me) { motivos.push({ jid: e.jid, motivo: "from_me" }); continue }
+    if (tentou.has(ult.id)) { motivos.push({ jid: e.jid, motivo: "já tentada" }); continue }
+    const r = await despachar(ult.id, ordem)
+    if (r.ok) { novasTentativas.push(ult.id); despachadas.add(e.jid); vagas.n--; ordem++ }
+    else motivos.push({ jid: e.jid, motivo: `despachar falhou (HTTP ${r.status}${r.erro ? ` ${r.erro}` : ""})` })   // não conta como tentada: tenta de novo na próxima rodada
   }
+  const motivosPulo = motivos.slice(0, 20)
   if (novasTentativas.length) await mudarConfig((d: typeof cfg & { vigiaTentouV3?: string[] }) => ({ vigiaTentouV3: [...novasTentativas, ...(d.vigiaTentouV3 ?? [])].slice(0, 5000) }))
   // O resto é seu: aviso no WhatsApp (no máximo uma mensagem a cada 30 min; cada conversa a cada 3 h)
   const avisadas = cfg.esperaAvisada ?? {}
   const paraAvisar = lista.filter(e => !respondidas.has(e.jid) && (!avisadas[e.jid] || agora.getTime() - new Date(avisadas[e.jid]).getTime() > 3 * 3600_000) && paraOFelipe(e))   // só bom negócio com o checklist completo vira aviso seu
-  if (!paraAvisar.length || (cfg.esperaAvisoEm && agora.getTime() - new Date(cfg.esperaAvisoEm).getTime() < 30 * 60_000)) return { esperando: lista.length, despachadas: respondidas.size }
+  if (!paraAvisar.length || (cfg.esperaAvisoEm && agora.getTime() - new Date(cfg.esperaAvisoEm).getTime() < 30 * 60_000)) return { esperando: lista.length, despachadas: respondidas.size, puladas: motivosPulo }
   // (o aviso no WhatsApp virou item da caixa de entrada e sai no resumo das 8h, 13h e 18h)
   const em = agora.toISOString()
   await mudarConfig((d: typeof cfg) => {
@@ -293,7 +299,7 @@ async function cuidarDeQuemEspera(cfg: Cfg & { vigiaTentou?: string[]; esperaAvi
     for (const [k, v] of Object.entries(m)) if (agora.getTime() - new Date(v).getTime() > 4 * 86_400_000) delete m[k]
     return { esperaAvisada: m, esperaAvisoEm: em }
   })
-  return { esperando: lista.length, despachadas: respondidas.size, avisadas: paraAvisar.length }
+  return { esperando: lista.length, despachadas: respondidas.size, avisadas: paraAvisar.length, puladas: motivosPulo }
 }
 
 // Fechamento das 18h: como estão os dados (do auditor), em uma linha
