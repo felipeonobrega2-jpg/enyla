@@ -58,8 +58,8 @@ export function contatoBloqueado(d: DestinoDoEnvio, extra: ListaBloqueada = {}):
 }
 
 // ── Texto que fala como o Felipe, ou passa o contato dele ─────────────────────
-// Não pega "Luiz Felipe, da Jerograf" da saudação do filtro: o tom do atendente continua o do Felipe.
-const SOU_FELIPE = /\b(?:eu\s+sou|sou|aqui\s+(?:[ée]|e)|meu\s+nome\s+(?:[ée]|e)|quem\s+fala\s+(?:[ée]|e)|fala\s+o)\s+(?:o\s+|a\s+)?felipe\b/i
+// Pega também "Aqui é o Luiz Felipe": o tom é o do Felipe, mas ninguém assina como ele.
+const SOU_FELIPE = /\b(?:eu\s+sou|sou|aqui\s+(?:[ée]|e)|meu\s+nome\s+(?:[ée]|e)|quem\s+fala\s+(?:[ée]|e)|fala\s+o)\s+(?:o\s+|a\s+)?(?:luiz\s+)?felipe\b/i
 const ASSINATURA = /^[\s\-–—~*_]*(?:(?:att|atenciosamente|abra[çc]os?|valeu|obrigado|at\.)\W{0,3}\s*)?felipe[\s.!*_,]*$/i
 const ASSINATURA_NO_FIM = /[\-–—~]\s*felipe[\s.!*_]*$/i
 const FALE_COM_FELIPE = /\b(?:fal[ae]|chama|chame|procura|procure|liga|ligue|manda\s+(?:mensagem|msg)|mande\s+(?:mensagem|msg)|entre\s+em\s+contato|contat[ae])\b[^.!?\n]{0,40}\bfelipe\b/i

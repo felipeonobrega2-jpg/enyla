@@ -1,5 +1,6 @@
 import { lerConfigLinha } from "../../../lib/configAtomica"
 import { NextRequest, NextResponse } from "next/server"
+import { limparGuia } from "@/app/lib/semNomeFelipe"
 import { supabase } from "@/app/lib/supabase"
 import { clienteClaude, erroClaude, FALLBACK, MODELO, MSG_RECUSA } from "@/app/lib/claude"
 import { clienteDaConversa, Vinculos } from "@/app/lib/vinculoWhatsapp"
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest) {
 Siga o guia de atendimento abaixo à risca: é a voz dele.
 
 <guia>
-${cfg.guiaAtendimento?.trim() || "Mensagens curtas, cordiais, em primeira pessoa. Espelhe o tom do cliente."}
+${limparGuia(cfg.guiaAtendimento ?? "").trim() || "Mensagens curtas, cordiais, em primeira pessoa. Espelhe o tom do cliente."}
 </guia>
 
 Regras fixas, acima de qualquer coisa:

@@ -105,7 +105,8 @@ import { saudacaoDoFiltro, soAbertura, ehSemCredito } from "@/app/lib/agenteLead
 describe("agente de leads: economia de IA", () => {
   const m = (corpo: string, from_me = false) => ({ from_me, corpo, tipo: "text" })
   it("saudação sai do filtro", () => {
-    expect(saudacaoDoFiltro(FP)).toMatch(/^Oi, tudo bem\? aqui é o Luiz Felipe/)
+    expect(saudacaoDoFiltro(FP)).toMatch(/^Oi, tudo bem\? aqui é da ENYLA/)
+    expect(saudacaoDoFiltro(FP)).not.toMatch(/felipe|jerograf/i)
   })
   it("só a mensagem do anúncio (ou oi): sem IA; qualquer coisa a mais: IA", () => {
     expect(soAbertura([m("Olá, Gostaria se saber mais sobre as caixinhas.")])).toBe(true)   // o texto do anúncio, com "se saber"
