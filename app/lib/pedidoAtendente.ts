@@ -3,6 +3,7 @@
 
 import { conhecimentoRelevante, conhecimentoNoPrompt, filtroDoAgente, REGRA_PRODUTO, type Conhecimento } from "./agenteLeads"
 import { agoraParaIA } from "./atendente"
+import { limparGuia } from "./semNomeFelipe"
 import { ROTEIRO_OFFSET } from "./offsetRoteiro"
 import { instrucaoDoMotivo } from "./reativacao"
 import { textoEstilo, type EstiloFelipe } from "./estilo"
@@ -150,7 +151,7 @@ export function pedidoAtendente(p: { modelo: string; cfg: CfgPedido; opts: Opcoe
 Siga o guia de atendimento: é a voz e o método dele.
 
 <guia>
-${cfg.guiaAtendimento?.trim() || "Mensagens curtas, cordiais, em primeira pessoa. Espelhe o tom do cliente."}
+${limparGuia(cfg.guiaAtendimento ?? "").trim() || "Mensagens curtas, cordiais, em primeira pessoa. Espelhe o tom do cliente."}
 </guia>
 ${cfg.estiloFelipe ? `
 <estilo_real>

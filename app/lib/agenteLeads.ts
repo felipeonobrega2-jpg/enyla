@@ -3,6 +3,7 @@
 // está no texto "Filtro de leads" das Configurações, que a IA lê antes de responder.
 
 import type { DadosPedido } from "./atendente"
+import { limparAbertura } from "./semNomeFelipe"
 export type PerfilLead = "icp" | "medio" | "oportunidade" | "pequeno" | "indefinido" | "nao_lead"
 
 export type LeadAvaliado = {
@@ -319,7 +320,7 @@ FAIXAS
 - "Estou começando/lançando agora" sozinho não desqualifica; o que desqualifica é o volume do negócio todo.
 
 PRIMEIRA MENSAGEM (lead que chega: "gostaria de saber mais sobre as caixinhas", "posso encomendar?", "boa tarde")
-Oi, tudo bem? aqui é o Luiz Felipe, da Jerograf / ENYLA👋 Você já tá vendendo seu produto ou tá lançando agora? E que volume você precisa?
+Oi, tudo bem? aqui é da ENYLA 👋 Você já tá vendendo seu produto ou tá lançando agora? E que volume você precisa?
 
 RESPOSTAS QUE EU USO
 - Pedido mínimo / quantidade mínima: "O pedido mínimo depende do tamanho da caixa, mas geralmente fica em torno de 1.000. A regra é: quanto menor a caixa, maior precisa ser a quantidade. Qual volume você precisa?"
@@ -373,7 +374,7 @@ export function filtroDoModo(filtro: string, parceiro: boolean): string {
   return sec.test(faixa) ? faixa.replace(sec, SECAO_DIGITAL) : `${faixa}\n\n${SECAO_DIGITAL}\n(Esta regra vale sobre qualquer outra sobre lead pequeno acima.)`
 }
 export const filtroDoAgente = (cfg: { filtroLeads?: string; agenteAuto?: { pequenoParceiro?: boolean } }) =>
-  filtroDoModo(filtroEfetivo(cfg.filtroLeads), cfg.agenteAuto?.pequenoParceiro !== false)
+  limparAbertura(filtroDoModo(filtroEfetivo(cfg.filtroLeads), cfg.agenteAuto?.pequenoParceiro !== false))
 
 // ── Conhecimento que o agente aprende com os seus atendimentos (agenteAprende) ──
 export type Conhecimento = { id: string; tema: string; texto: string; em: string }
@@ -424,7 +425,7 @@ const SO_ABERTURA = /^(ol[aá]|oi+|opa|e a[ií]|bom dia|boa tarde|boa noite|tudo
 export function saudacaoDoFiltro(filtro: string): string | null {
   const m = filtro.match(/PRIMEIRA MENSAGEM[^\n]*\n([^\n]+)/)
   const t = m?.[1]?.trim()
-  return t && !t.startsWith("-") ? t : null
+  return t && !t.startsWith("-") ? limparAbertura(t) : null
 }
 
 export function soAbertura(msgs: { from_me: boolean; corpo: string | null; tipo: string }[]) {

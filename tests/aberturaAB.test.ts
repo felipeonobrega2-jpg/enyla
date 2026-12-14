@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { varianteDoLead, aberturaPara, qualVariante, respostaDoLead, decidir, ABERTURA_B_PADRAO, TesteAbertura } from "../app/lib/aberturaAB"
 
-const A = "Oi, tudo bem? aqui é o Luiz Felipe, da Jerograf / ENYLA👋 Você já tá vendendo seu produto ou tá lançando agora? E que volume você precisa?"
+const A = "Oi, tudo bem? aqui é da ENYLA 👋 Você já tá vendendo seu produto ou tá lançando agora? E que volume você precisa?"
 const t: TesteAbertura = { ligado: true, b: ABERTURA_B_PADRAO, inicio: "2026-11-07T00:00:00Z" }
 
 describe("teste A/B da abertura", () => {
