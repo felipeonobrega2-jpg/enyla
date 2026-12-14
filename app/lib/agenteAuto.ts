@@ -636,7 +636,7 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
   const jid = await aindaEhAUltima(msgId)
   if (!jid) {
     // Atrasada que perdeu para uma mensagem mais nova do lead: o vigia não pode dá-la como tentada (a conversa ficaria parada)
-    if (opts.atrasada) await mudarConfig((d: { vigiaTentouV3?: string[] }) => ({ vigiaTentouV3: (d.vigiaTentouV3 ?? []).filter(x => x !== msgId) })).catch(() => null)
+    if (opts.atrasada) await mudarConfig((d: { vigiaTentouV3?: (string | { id: string })[] }) => ({ vigiaTentouV3: (d.vigiaTentouV3 ?? []).filter(x => (typeof x === "string" ? x : x.id) !== msgId) })).catch(() => null)
     return
   }
   // Gráfica do Prospector (também na resposta atrasada, em assumir e continuar e em retomar parados): modo parceiro,

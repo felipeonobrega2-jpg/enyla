@@ -30,6 +30,18 @@ const conjunto: Colecao = {
   deLinhas: l => [...l].sort((a, b) => Number(b.dados) - Number(a.dados)).map(r => r.id),
   soPresenca: true,
 }
+// Marcas com validade (vigiaTentouV3): o item é o texto (formato antigo, dados = número de ordem) ou { id, em }.
+// As linhas antigas não são regravadas nem apagadas; a marca nova do mesmo id substitui a antiga (vira { id, em }).
+const ordemMarca = (d: unknown) => typeof d === "number" ? d : new Date(String((d as Dados | null)?.em ?? "")).getTime() || 0
+const marcas: Colecao = {
+  paraLinhas: v => {
+    const xs = ((v as unknown[] | undefined) ?? []).filter(x => typeof x === "string" || (x && typeof x === "object" && typeof (x as Dados).id === "string"))
+    const agora = Date.now()
+    return new Map(xs.map((x, i) => typeof x === "string" ? [x, agora - i] as [string, unknown] : [(x as Dados).id as string, x] as [string, unknown]).reverse())
+  },
+  deLinhas: l => [...l].sort((a, b) => ordemMarca(b.dados) - ordemMarca(a.dados)).map(r => typeof r.dados === "object" && r.dados ? r.dados : r.id),
+  soPresenca: true,
+}
 const porEm = (a: Dados, b: Dados) => String(b.em ?? b.criadaEm ?? b.dia ?? "").localeCompare(String(a.em ?? a.criadaEm ?? a.dia ?? ""))
 export const COLECOES: Record<string, Colecao> = {
   pedidosDigitais: lista(x => String(x.id), porEm),
@@ -42,7 +54,7 @@ export const COLECOES: Record<string, Colecao> = {
   cadastrosParceiros: lista(x => String(x.id), porEm),
   agenteMarcos: mapa, apelidosWhatsapp: mapa, esperaAvisada: mapa, agenteFollowupTentados: mapa, proximosPassos: mapa,
   mqlEsperandoAvisado: mapa, visitasProposta: mapa, propostaLidaEm: mapa,
-  agenteRetomadas: conjunto, vigiaTentou: conjunto, vigiaTentouV2: conjunto, vigiaTentouV3: conjunto,
+  agenteRetomadas: conjunto, vigiaTentou: conjunto, vigiaTentouV2: conjunto, vigiaTentouV3: marcas,
 }
 type Foto = Map<string, { v: number; json: string }>
 const migradas = (d: Dados) => ((d._colecoes as string[] | undefined) ?? []).filter(c => c in COLECOES)
@@ -84,7 +96,7 @@ async function gravarColecao(col: string, valor: unknown, foto: Foto): Promise<b
   for (const [id, x] of porId) {
     const antes = foto.get(id)
     if (!antes) { novos.push({ colecao: col, id, dados: x, v: 1 }); continue }
-    if (def.soPresenca) continue
+    if (def.soPresenca && (typeof x !== "object" || x === null)) continue   // conjunto de textos; item-objeto (marca com data) atualiza a linha antiga
     if (antes.json !== JSON.stringify(x)) {
       const { data, error } = await supabase.from("dados_sistema").update({ dados: x, v: antes.v + 1, atualizado_em: new Date().toISOString() }).eq("colecao", col).eq("id", id).eq("v", antes.v).select("id")
       if (error) throw new Error(`config/${col}: ${error.message}`)
