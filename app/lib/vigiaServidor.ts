@@ -4,6 +4,7 @@
 //  3. WhatsApp desconectado há 5+ min: aviso no celular (pelo ntfy, já que o WhatsApp está fora).
 import { lerConfigLinha } from "./configAtomica"
 import { supabase } from "./supabase"
+import type { MarcaTentativa } from "./marcaTentativa"
 import { mudarConfig } from "./configAtomica"
 import { notificar, LINK_SISTEMA } from "./notificar"
 
@@ -269,7 +270,9 @@ async function cuidarDeQuemEspera(cfg: Cfg & { vigiaTentou?: string[]; esperaAvi
   // O agente tenta uma vez por mensagem, nas vagas que a fila de recuperação deixou (cada uma numa função própria)
   // vigiaTentouV3 (19/11, "ninguém sem resposta"): cada mensagem esperando ganha uma tentativa com as regras novas,
   // em que só segura o que nunca pode sair (preço fora da tabela, fala de robô, não é lead)
-  const tentou = new Set((cfg as { vigiaTentouV3?: string[] }).vigiaTentouV3 ?? [])
+  // A marca vale 6 h; marca antiga (só o id, sem data) conta como vencida e ganha uma nova tentativa
+  const { idsJaTentados, comNovasMarcas } = await import("./marcaTentativa")
+  const tentou = idsJaTentados((cfg as { vigiaTentouV3?: MarcaTentativa[] }).vigiaTentouV3, agora.getTime())
   const novasTentativas: string[] = []
   const motivos: { jid: string; motivo: string }[] = []
   const respondidas = despachadas
@@ -286,7 +289,7 @@ async function cuidarDeQuemEspera(cfg: Cfg & { vigiaTentou?: string[]; esperaAvi
     else motivos.push({ jid: e.jid, motivo: `despachar falhou (HTTP ${r.status}${r.erro ? ` ${r.erro}` : ""})` })   // não conta como tentada: tenta de novo na próxima rodada
   }
   const motivosPulo = motivos.slice(0, 20)
-  if (novasTentativas.length) await mudarConfig((d: typeof cfg & { vigiaTentouV3?: string[] }) => ({ vigiaTentouV3: [...novasTentativas, ...(d.vigiaTentouV3 ?? [])].slice(0, 5000) }))
+  if (novasTentativas.length) await mudarConfig((d: typeof cfg & { vigiaTentouV3?: MarcaTentativa[] }) => ({ vigiaTentouV3: comNovasMarcas(d.vigiaTentouV3, novasTentativas, agora.getTime()) }))
   // O resto é seu: aviso no WhatsApp (no máximo uma mensagem a cada 30 min; cada conversa a cada 3 h)
   const avisadas = cfg.esperaAvisada ?? {}
   const paraAvisar = lista.filter(e => !respondidas.has(e.jid) && (!avisadas[e.jid] || agora.getTime() - new Date(avisadas[e.jid]).getTime() > 3 * 3600_000) && paraOFelipe(e))   // só bom negócio com o checklist completo vira aviso seu

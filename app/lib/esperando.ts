@@ -47,7 +47,10 @@ export function quemEspera(convs: ConvEspera[], agora = Date.now(), minimoMin = 
     const min = Math.floor((agora - new Date(c.ultima_recebida_at).getTime()) / 60_000)
     if (min < minimoMin || min > maximoDias * 1440) continue
     const et = c.etiquetas ?? []
-    if (et.some(e => /fornecedor|descartado|sem resposta/i.test(e))) continue
+    if (et.some(e => /fornecedor|descartado/i.test(e))) continue
+    // "Sem resposta" é a etiqueta do follow-up (o lead não respondeu a nós) e só sai quando o Atendente processa a
+    // mensagem nova. Se já respondemos antes e o lead escreveu depois (checado acima), ele voltou: a etiqueta velha não o esconde.
+    if (!c.ultima_enviada_at && et.some(e => /sem resposta/i.test(e))) continue
     const msg = (c.ultima_msg ?? "").trim()
     if (FECHO.test(msg) || AUTOMATICA.test(msg) || ELE_VAI.test(msg)) continue
     const mo = momento(c.proxima_acao)
