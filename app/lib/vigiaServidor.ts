@@ -71,6 +71,8 @@ export async function vigiar(agora = new Date()): Promise<Record<string, unknown
     await notificar("WhatsApp da Enyla desconectado", "Os leads não estão recebendo resposta. Abra Configurações → WhatsApp e leia o QR.", { prioridade: "alta", tags: ["rotating_light"], link: `${LINK_SISTEMA}/?aba=config` }).catch(() => null)
     out.whatsapp = "avisado"
   }
+  // 3b. Religar sozinho (restart, nunca logout): fora do ar 5+ min ou "conectado mas mudo"; QR depois de 3 tentativas
+  out.religarWhatsApp = await import("./whatsappReligar").then(m => m.talvezReligarWhatsApp(cfg)).catch(e => `erro: ${String(e).slice(0, 140)}`)
   // Auditor de dados: conferência completa uma vez por noite (2h às 6h); quando pula, devolve o motivo
   const { talvezAuditar } = await import("./auditoriaServidor")
   out.auditoria = await talvezAuditar(cfg as never).catch(e => `erro: ${String(e).slice(0, 140)}`)
@@ -319,6 +321,7 @@ export async function textoDaRotina(slot: "8" | "13" | "18"): Promise<string> {
   const { textoResumo } = await import("./caixaEntrada")
   const itens = await montarCaixaServidor()
   let texto = textoResumo(itens, slot, `${LINK_SISTEMA}/?aba=painel`)
+  texto += await lerCfg().then(c => import("./whatsappReligar").then(m => m.linhaMudo(c as never))).catch(() => "")
   if (slot === "8") {   // só os 3 itens de maior valor das pendências do Felipe (decisão de 25/11)
     const l = await import("./pendenciasFelipeServidor").then(m => m.linhasDoResumo()).catch(() => [])
     if (l.length) texto += `\n\n📌 *Pendências do Felipe (3 de maior valor):*\n${l.map(x => `• ${x}`).join("\n")}\n${LINK_SISTEMA}/?aba=pendencias-felipe`

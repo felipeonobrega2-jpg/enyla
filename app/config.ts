@@ -110,6 +110,7 @@ export type Configuracoes = {
   guiaAtendimento?: string                                 // como você conversa: a IA lê antes de sugerir mensagens
   filtroLeads?: string                                     // quem é ICP e como filtrar os leads: o agente lê antes de responder
   followupAuto?: { ligado: boolean }                          // interruptor próprio do Follow-up (ausente = ligado)
+  religarWhatsAppAuto?: { ligado: boolean }                  // interruptor do religar sozinho da instância do WhatsApp (ausente = ligado)
   agenteAuto?: import("./lib/agenteLeads").AgenteAuto      // modo automático do agente de leads
   avisosPedido?: Record<string, import("./lib/filaMensagens").AvisoPedido>  // último aviso de produção mandado por pedido
   filaRestaurados?: { ids: string[]; por: string; em: string }[]      // quem devolveu itens dispensados à fila e quando (só o servidor grava)
