@@ -33,6 +33,7 @@ export type AgenteAuto = {
   avisoNumero?: string        // número que recebe o aviso de MQL no WhatsApp (vazio = o seu próprio chat "Você")
   pequenoParceiro?: boolean   // lead pequeno (menos de 1.000): indica o parceiro digital (padrão) · false: você vende em digital
   horario?: HorarioAgente     // quando ele trabalha (sem = todos os dias, 24 h)
+  janelaLeads?: boolean       // true = volta a valer o horário também para responder lead (padrão: sem janela, 24 h x 7 dias)
 }
 
 // Dias da semana (0 = domingo) e faixa de horas de São Paulo em que o agente trabalha. "00:00"–"24:00" = dia todo;
@@ -57,6 +58,24 @@ export function dentroDoHorario(h: HorarioAgente | null | undefined, d = new Dat
   if (ini < fim) return h.dias.includes(dia) && min >= ini && min < fim
   return (h.dias.includes(dia) && min >= ini) || (h.dias.includes((dia + 6) % 7) && min < fim)   // atravessa a meia-noite
 }
+
+// Responder lead que escreveu (Atendente, Retomada, "Ninguém sem resposta", fila): 24 h x 7 dias (ordem do Felipe, 15/12/2026).
+// O horário configurado só volta a valer para isso com agenteAuto.janelaLeads = true (como desfazer sem revert).
+// Follow-up e outras mensagens nossas sem o lead ter escrito NÃO usam esta função: seguem em dentroDoHorario + 8h–20h.
+export function dentroDoHorarioDeLead(auto: { horario?: HorarioAgente | null; janelaLeads?: boolean } | null | undefined, d = new Date()): boolean {
+  if (auto?.janelaLeads === true) return dentroDoHorario(auto.horario, d)
+  return true
+}
+
+// Produto que não fazemos (sacola, saco de lixo…): o lead recebe uma resposta curta, em vez de ficar sem resposta.
+const FORA_DO_CATALOGO = /sacolas?\b|sacos?\s+(de|para|pra)\s+(lixo|pl[aá]stico|papel|pano)|\bsacos?\s+pl[aá]stic|ecobag|copos?\s+descart/i
+const DO_CATALOGO = /caix|cartuch|r[oó]tulo|etiqueta/i
+export function pedeProdutoQueNaoFazemos(textoDoLead: string[]): boolean {
+  const t = textoDoLead.slice(-2).join(" \n ")
+  return FORA_DO_CATALOGO.test(t) && !DO_CATALOGO.test(textoDoLead.at(-1) ?? "")
+}
+export const RESPOSTA_PRODUTO_QUE_NAO_FAZEMOS =
+  "Oi! Esse produto a gente não faz. Aqui o nosso trabalho é com caixinhas e cartuchos de papel cartão. Se precisar de algo nessa linha, me chama que eu te ajudo."
 
 // Aviso de lead bom, mandado no seu WhatsApp: quem é, o que quer e o link para abrir a conversa
 export function textoAvisoMql(a: { nome: string | null; telefone: string | null; perfil: PerfilLead; quantidade: number | null; motivo: string; resumo?: string; dados?: DadosPedido; fichaOffset?: string }) {

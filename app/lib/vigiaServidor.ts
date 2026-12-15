@@ -175,9 +175,8 @@ export async function ultimaReal(jid: string) {
 async function recuperarFila(cfg: Cfg, agora: Date, vagas: { n: number }, despachadas: Set<string>) {
   const fila = (cfg.respostasPendentes ?? []).filter(p => agora.getTime() - new Date(p.em).getTime() < HORAS_FILA * 3600_000)
   if (!fila.length) return null
-  const { dentroDoHorario } = await import("./agenteLeads")
-  const h = (cfg.agenteAuto as { horario?: unknown } | undefined)?.horario
-  if (h && !dentroDoHorario(h as never)) return { fila: fila.length, despachadas: 0, motivo: "fora do horário" }
+  const { dentroDoHorarioDeLead } = await import("./agenteLeads")
+  if (!dentroDoHorarioDeLead(cfg.agenteAuto as never)) return { fila: fila.length, despachadas: 0, motivo: "fora do horário" }
   const { leadQuente } = await import("./agenteAuto")
   const { data: convs } = await supabase.from("whatsapp_conversas").select("jid, etiquetas, status_lead").in("jid", fila.map(p => p.jid))
   const info = new Map((convs ?? []).map(c => [c.jid as string, c as { etiquetas: string[] | null; status_lead: string | null }]))
@@ -255,8 +254,8 @@ async function cobrarPromessas(cfg: Cfg & { promessasEm?: string; promessasCobra
 }
 
 async function cuidarDeQuemEspera(cfg: Cfg & { vigiaTentou?: string[]; esperaAvisada?: Record<string, string>; esperaAvisoEm?: string; agenteAuto?: { horario?: { dias?: number[]; inicio?: string; fim?: string }; avisoNumero?: string } }, agora: Date, vagas: { n: number }, despachadas: Set<string>) {
-  const { dentroDoHorario } = await import("./agenteLeads")
-  if (cfg.agenteAuto?.horario && !dentroDoHorario(cfg.agenteAuto.horario as never)) return "fora do horário"
+  const { dentroDoHorarioDeLead } = await import("./agenteLeads")
+  if (!dentroDoHorarioDeLead(cfg.agenteAuto as never)) return "fora do horário"
   const { quemEspera, tempoEspera, paraOFelipe } = await import("./esperando")
   const { data } = await supabase.from("whatsapp_conversas").select("jid, nome, etiquetas, status_lead, ultima_msg, ultima_recebida_at, ultima_enviada_at, proxima_acao, fechada_em")
     .not("jid", "like", "%@g.us").gte("ultima_recebida_at", new Date(agora.getTime() - 7 * 86_400_000).toISOString()).limit(1000)

@@ -26,7 +26,7 @@ import { garantirTelefone } from "./contatosServidor"
 import { textoAvisoReativacao } from "./reativacao"
 import {
   AgenteAuto, RegistroAgente, PerfilLead, travaDoEnvio, partesDaResposta, valoresEmReais, ehMensagemAutomaticaDoWhatsapp, ehSaudacaoAutomaticaDoLead, TEXTO_SEM_IA, filtroEfetivo, travaPromessaDeOrcamento,
-  organizarLead, semFollowUp, ETIQUETA_PERFIL, ehQualificado, jaViuVitrine, VITRINE_PADRAO, textoAvisoMql, ehSemCredito, proximoFollowUp, horarioDeFollowUp, dentroDoHorario, ehEtiquetaDoAgente, COR_ETIQUETA_AGENTE, ETIQUETAS_AGENTE,
+  organizarLead, semFollowUp, ETIQUETA_PERFIL, ehQualificado, jaViuVitrine, VITRINE_PADRAO, textoAvisoMql, ehSemCredito, proximoFollowUp, horarioDeFollowUp, dentroDoHorario, dentroDoHorarioDeLead, pedeProdutoQueNaoFazemos, RESPOSTA_PRODUTO_QUE_NAO_FAZEMOS, ehEtiquetaDoAgente, COR_ETIQUETA_AGENTE, ETIQUETAS_AGENTE,
   marcar, marcosDoRegistro, Marcos, paradoParaRetomar,
 } from "./agenteLeads"
 import { corrigirCumprimento, type DadosPedido } from "./atendente"
@@ -489,7 +489,7 @@ export async function agendarResposta(msgId: string, origem: string) {
     await boasVindasParceiro(await jidDaMensagem(msgId)).catch(() => null)
   }
   const cfg = await lerCfg()
-  if (!cfg.agenteAuto?.ligado || !dentroDoHorario(cfg.agenteAuto.horario)) {
+  if (!cfg.agenteAuto?.ligado || !dentroDoHorarioDeLead(cfg.agenteAuto)) {
     // Desligado (ou fora do horário dele), o agente não responde; mas resposta a uma retomada ainda vira aviso para você.
     // Fora do horário, quem ficou esperando é respondido quando o horário abrir (retomar parados, aos poucos).
     const jid = await aindaEhAUltima(msgId)
@@ -628,7 +628,7 @@ async function responderProspectoParceiro(cfg: CfgAgente, msgId: string, jid: st
 export async function responderSozinho(msgId: string, opts: { atrasada?: boolean } = {}) {
   const cfg = await lerCfg()
   const auto = cfg.agenteAuto
-  if (!auto?.ligado || !dentroDoHorario(auto.horario)) return
+  if (!auto?.ligado || !dentroDoHorarioDeLead(auto)) return
   const inicio = Date.now()
   // Saudação automática do lead: antes da espera, de aindaEhAUltima, do semFollowUp e da IA
   if (await segurarSaudacaoDoLead(cfg, msgId).catch(() => false)) return
@@ -722,6 +722,12 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
     return registrar({ em: new Date().toISOString(), jid, nome: c.nome, perfil: "indefinido", enviou: false, texto: "", motivo: ehSemCredito(a.erro) ? "IA sem crédito na Anthropic" : `IA falhou: ${a.erro.slice(0, 120)}` })
   }
   const { r, conversa } = a
+  // Produto que não fazemos (sacola, saco de lixo): resposta curta fixa, em vez de o lead ficar sem resposta.
+  // Não vale para bom negócio/MQL (esse é do Felipe), cliente cadastrado, nem se já dissemos isso nesta conversa.
+  const foraDoCatalogo = !conversa.clienteCadastrado && !mqlAtual && !ehQualificado(r.lead.perfil)
+    && pedeProdutoQueNaoFazemos(conversa.mensagens.filter(m => !m.from_me).map(m => m.corpo ?? ""))
+    && !conversa.mensagens.some(m => m.from_me && /cartuchos de papel cart/i.test(m.corpo ?? ""))
+  if (foraDoCatalogo) { r.resposta = RESPOSTA_PRODUTO_QUE_NAO_FAZEMOS; r.alerta = "nenhum"; r.pode_enviar_sozinho = true }
   // A IA respondeu: o aviso de "sem crédito" sai da tela (ficava 3 h mesmo depois da recarga)
   if (cfg.agenteSemCreditoEm) await gravarCfg(() => ({ agenteSemCreditoEm: null } as never)).catch(() => null)
   // Perfil do lead: o classificador é a fonte (prova do volume no que o cliente disse; menos de 1.000 nunca é MQL).
@@ -859,12 +865,13 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
   const levantando = !conversa.clienteCadastrado && (!!coletandoMql || ehQualificado(r.lead.perfil)) && !!faltaFicha(r.dados)
     && perguntasLevantando(cfg, jid) < MAX_PERGUNTAS_MQL
   const travaDaIA = travaDoEnvio({
-    ligado: true, resposta: r.resposta, alerta: r.alerta, podeSozinho: r.pode_enviar_sozinho, lead: r.lead,
+    ligado: true, resposta: r.resposta, alerta: r.alerta, podeSozinho: r.pode_enviar_sozinho,
+    lead: foraDoCatalogo && r.lead.perfil === "nao_lead" ? { ...r.lead, perfil: "indefinido" } : r.lead,
     conversaNova, clienteCadastrado: conversa.clienteCadastrado, manualRecente, emMql: false, ...ctx,
     // Lead bom ainda sem quantidade e medida: o agente segue levantando até a proposta poder ser montada
     coletando: levantando,
     // Digital / quantidade pequena é todo da IA (pedido do Felipe, 19/11): só o firme segura
-    naoDeixarEsperando: !!opts.atrasada || r.lead.perfil === "pequeno" || (c.etiquetas ?? []).includes(ETIQUETAS_AGENTE.digital),
+    naoDeixarEsperando: !!opts.atrasada || foraDoCatalogo || r.lead.perfil === "pequeno" || (c.etiquetas ?? []).includes(ETIQUETAS_AGENTE.digital),
   })
   const trava = travaCompartilhada ? `precisa de você: ${travaCompartilhada.motivo}` : travaDaIA
   // Lead pequeno só vai para Descartado depois de orientado (senão sumiria da sua lista sem resposta)
@@ -955,7 +962,7 @@ async function pegarRodada(campo: "agenteRetomadaEm" | "agenteFollowupEm", minut
 export async function talvezRetomarParados(origem: string): Promise<string> {
   const cfg = await lerCfg()
   if (!cfg.agenteAuto?.ligado) return "agente desligado"
-  if (!dentroDoHorario(cfg.agenteAuto.horario)) return "fora do horário"
+  if (!dentroDoHorarioDeLead(cfg.agenteAuto)) return "fora do horário"
   if (!await pegarRodada("agenteRetomadaEm", 3)) return "rodada já feita"
   const agora = Date.now()
   const { data: convs } = await supabase.from("whatsapp_conversas").select("jid, etiquetas, status_lead, ultima_recebida_at, ultima_enviada_at")
