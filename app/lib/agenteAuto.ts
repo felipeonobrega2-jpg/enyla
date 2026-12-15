@@ -26,7 +26,7 @@ import { garantirTelefone } from "./contatosServidor"
 import { textoAvisoReativacao } from "./reativacao"
 import {
   AgenteAuto, RegistroAgente, PerfilLead, travaDoEnvio, partesDaResposta, valoresEmReais, ehMensagemAutomaticaDoWhatsapp, ehSaudacaoAutomaticaDoLead, TEXTO_SEM_IA, filtroEfetivo, travaPromessaDeOrcamento,
-  organizarLead, semFollowUp, ETIQUETA_PERFIL, ehQualificado, jaViuVitrine, VITRINE_PADRAO, textoAvisoMql, ehSemCredito, proximoFollowUp, horarioDeFollowUp, dentroDoHorario, dentroDoHorarioDeLead, pedeProdutoQueNaoFazemos, RESPOSTA_PRODUTO_QUE_NAO_FAZEMOS, ehEtiquetaDoAgente, COR_ETIQUETA_AGENTE, ETIQUETAS_AGENTE,
+  organizarLead, semFollowUp, ETIQUETA_PERFIL, ehQualificado, jaViuVitrine, VITRINE_PADRAO, textoAvisoMql, ehSemCredito, proximoFollowUp, horarioDeFollowUp, dentroDoHorario, dentroDoHorarioDeLead, conversaViva, pedeProdutoQueNaoFazemos, RESPOSTA_PRODUTO_QUE_NAO_FAZEMOS, ehEtiquetaDoAgente, COR_ETIQUETA_AGENTE, ETIQUETAS_AGENTE,
   marcar, marcosDoRegistro, Marcos, paradoParaRetomar,
 } from "./agenteLeads"
 import { corrigirCumprimento, type DadosPedido } from "./atendente"
@@ -688,7 +688,7 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
     const falta = pediuMedida ? null : ehQuantidadeOffset(antes?.quantidade) ? faltaParaFichaOffset(antes) : faltaParaOrcar(antes)
     if (!falta || perguntasLevantando(cfg, jid) >= MAX_PERGUNTAS_MQL) {
       // Orçamento do Offset é do Felipe (proposta automática desligada até melhorar)
-      if (!opts.atrasada) return   // esperando há 20+ min: o agente responde (sem preço) e a proposta segue com você
+      if (!opts.atrasada && !conversaViva(auto)) return   // (conversa viva: o agente segue conduzindo, sem preço) esperando há 20+ min: o agente responde (sem preço) e a proposta segue com você
     } else coletandoMql = falta
   }
   if (!conversaNova && !opts.atrasada) return
@@ -867,7 +867,7 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
   const travaDaIA = travaDoEnvio({
     ligado: true, resposta: r.resposta, alerta: r.alerta, podeSozinho: r.pode_enviar_sozinho,
     lead: foraDoCatalogo && r.lead.perfil === "nao_lead" ? { ...r.lead, perfil: "indefinido" } : r.lead,
-    conversaNova, clienteCadastrado: conversa.clienteCadastrado, manualRecente, emMql: false, ...ctx,
+    conversaNova, clienteCadastrado: conversa.clienteCadastrado, manualRecente, emMql: false, conversaViva: conversaViva(auto), ...ctx,
     // Lead bom ainda sem quantidade e medida: o agente segue levantando até a proposta poder ser montada
     coletando: levantando,
     // Digital / quantidade pequena é todo da IA (pedido do Felipe, 19/11): só o firme segura
@@ -919,6 +919,9 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
   // Lead pequeno/digital não vira aviso para você: você fica só com o que vale a pena
   const ehPequeno = r.lead.perfil === "pequeno" || (c.etiquetas ?? []).includes(ETIQUETAS_AGENTE.digital)
   if (trava && !viraMql && !ehPequeno && TRAVAS_COM_AVISO.some(t => trava.startsWith(t))) await avisarSegurado(cfg, c, trava + (r.motivo_alerta ? ` · ${r.motivo_alerta}` : ""), r.resposta).catch(() => null)
+  // Conversa viva: o alerta (decisão sua, prazo, preço de Offset) não cala a IA; o Felipe é avisado só se for bom negócio
+  if (conversaViva(auto) && !trava && !velha && !viraMql && ehQualificado(r.lead.perfil) && r.alerta !== "nenhum" && r.alerta !== "preco")
+    await avisarSegurado(cfg, c, `precisa de você (${r.alerta}): a conversa segue com a IA até você entrar${r.motivo_alerta ? ` · ${r.motivo_alerta}` : ""}`, r.resposta).catch(() => null)
   // Digital sem preço na tabela (quantidade acima da tabela, caixa maior que A3): aviso uma vez por conversa
   if (semTabela && !log.some(l => l.passo === "Sem tabela")) {
     await avisarSegurado(cfg, c, `orçamento digital sem preço na tabela: ${semTabela}`, trava || velha ? "" : r.resposta).catch(() => null)
@@ -970,7 +973,7 @@ export async function talvezRetomarParados(origem: string): Promise<string> {
   // A última "enviada" da conversa pode ser só automática do WhatsApp Business ("fora do horário", botões sem
   // texto, que chegam até horas depois): a conversa entra e a mensagem certa é conferida abaixo, ignorando essas
   const estadosLead = await lerEstadosLead().catch(() => new Map())   // lead perdido com motivo: o Atendente não retoma
-  const candidatas = (convs ?? []).filter(c => !deveIgnorar(c.jid) && !["mql", "descartado", "perdido"].includes(c.status_lead ?? "")
+  const candidatas = (convs ?? []).filter(c => !deveIgnorar(c.jid) && !(conversaViva(cfg.agenteAuto) ? ["descartado", "perdido"] : ["mql", "descartado", "perdido"]).includes(c.status_lead ?? "")
     && !(c.etiquetas ?? []).includes("Fornecedora") && !!c.ultima_recebida_at && !perdidoAtivo(estadosLead.get(c.jid), c.ultima_recebida_at))
   const logTodo = cfg.agenteLog ?? []
   // Retomada cuja resposta não saiu (WhatsApp fora do ar) não conta: tenta de novo
@@ -1123,7 +1126,7 @@ export async function followUps(cfg: Awaited<ReturnType<typeof lerCfg>>) {
       return registrar({ ...base, perfil: "indefinido", enviou: false, texto: "", motivo: "3 follow-ups sem resposta: foi para Perdido", passo: "Sem resposta" })
     }
     const nivel = passo!.nivel
-    if (c.status_lead === "mql") {
+    if (c.status_lead === "mql" && !conversaViva(cfg.agenteAuto)) {
       await aplicar(c, passo!.etiquetas, null)
       return registrar({ ...base, perfil: "icp", enviou: false, texto: "", motivo: `F${nivel}: MQL sem resposta, é com você`, passo: `F${nivel}` })
     }
@@ -1177,7 +1180,7 @@ export async function followUps(cfg: Awaited<ReturnType<typeof lerCfg>>) {
     r.resposta = limparEmojis(r.resposta, emojiCtx(conversa.mensagens, cfg))
     const trava = travaDoEnvio({
       ligado: true, resposta: r.resposta, alerta: r.alerta, podeSozinho: r.pode_enviar_sozinho, lead: r.lead,
-      conversaNova: recente, clienteCadastrado: conversa.clienteCadastrado, manualRecente: await voceNaConversa(c.jid, log, cfg), emMql: false,
+      conversaNova: recente, clienteCadastrado: conversa.clienteCadastrado, manualRecente: await voceNaConversa(c.jid, log, cfg), emMql: false, conversaViva: conversaViva(cfg.agenteAuto),
       ...contexto(cfg, log, c.jid),
     })
     const dados = { ...base, perfil: r.lead.perfil, texto: r.resposta, passo: `F${nivel}` }

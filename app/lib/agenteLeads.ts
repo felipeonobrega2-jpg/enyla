@@ -33,6 +33,7 @@ export type AgenteAuto = {
   avisoNumero?: string        // número que recebe o aviso de MQL no WhatsApp (vazio = o seu próprio chat "Você")
   pequenoParceiro?: boolean   // lead pequeno (menos de 1.000): indica o parceiro digital (padrão) · false: você vende em digital
   horario?: HorarioAgente     // quando ele trabalha (sem = todos os dias, 24 h)
+  conversaViva?: boolean      // padrão (ausente ou true): MQL, "precisa de você" e preço de Offset não silenciam a conversa; false = volta a silenciar
   janelaLeads?: boolean       // true = volta a valer o horário também para responder lead (padrão: sem janela, 24 h x 7 dias)
 }
 
@@ -118,7 +119,13 @@ export type RegistroAgente = {
   passo?: string              // "F1", "F2", "F3", "Sem resposta" (follow-up)
 }
 
+// Conversa viva (ordem do Felipe, 15/12): o desvio para o Felipe avisa, mas não cala a IA. Desfazer: agenteAuto.conversaViva = false
+export const conversaViva = (auto: { conversaViva?: boolean } | null | undefined) => auto?.conversaViva !== false
+// Alertas que seguram mesmo com a conversa viva: desconto e reclamação são decisão só do Felipe
+const ALERTAS_QUE_SEGURAM = ["desconto", "reclamacao"]
+
 export type ContextoEnvio = {
+  conversaViva?: boolean      // MQL, bom negócio, "precisa de você" e "a IA pediu" avisam o Felipe mas não silenciam (as travas firmes ficam)
   ligado: boolean
   resposta: string
   alerta: string
@@ -157,6 +164,15 @@ export function travaDoEnvio(c: ContextoEnvio): string | null {
   if (c.lead.perfil === "nao_lead") return "não é lead"
   if (c.naoDeixarEsperando) {
     if (c.manualRecente) return "você está nessa conversa agora"
+    return travaFirme(c)
+  }
+  if (c.conversaViva) {
+    if (c.clienteCadastrado) return "cliente cadastrado: fica com você"
+    if (!c.conversaNova) return "contato antigo: fica com você"
+    if (c.manualRecente) return "você está nessa conversa agora"
+    if (ALERTAS_QUE_SEGURAM.includes(c.alerta)) return `precisa de você (${c.alerta})`
+    if (c.enviadasHoje >= c.maxPorDia) return `já respondeu ${c.enviadasHoje}× hoje`
+    if (c.jaEncerrouPequeno && c.lead.perfil === "pequeno") return "lead pequeno já foi orientado"
     return travaFirme(c)
   }
   // Lead bom com tudo para orçar fica com você; ainda faltando dado, o agente continua levantando (sem passar preço)

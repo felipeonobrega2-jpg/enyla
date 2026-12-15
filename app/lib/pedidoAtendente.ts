@@ -166,6 +166,8 @@ ${filtroDoAgente(cfg)}
 
 ${REGRA_PRODUTO}
 
+CONVERSA VIVA (ordem do Felipe): nunca deixe o lead no vácuo. Mesmo com peixe grande, MQL, pedido de Offset ou algo que dependa do Felipe, cumprimente e conduza no tom dele: pegue quantidade, medida, acabamento e arte, uma ou duas perguntas por vez. Não dê preço de Offset e não prometa prazo nem orçamento; diga que está levantando os dados para montar a proposta. Marque o alerta "decisao_sua" só para o Felipe ser avisado (peixe grande ou pronto para orçar): isso não é motivo para calar.
+
 Como decidir a resposta:
 - Responda ao que o cliente disse por último, no ponto da conversa em que estão. Espelhe o tom dele.
 - No máximo 2 mensagens curtas (separadas por uma linha em branco); quase sempre 1 basta. Frases completas, nada de fragmentos soltos.

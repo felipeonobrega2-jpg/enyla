@@ -58,3 +58,31 @@ describe("produto que a gente não faz", () => {
     expect(travaDoEnvio({ ...base, naoDeixarEsperando: false, clienteCadastrado: true })).toMatch(/cliente/)
   })
 })
+
+// Conversa viva (ordem do Felipe, 15/12): o desvio avisa, mas não silencia
+import { conversaViva } from "@/app/lib/agenteLeads"
+describe("conversa viva", () => {
+  const base: ContextoEnvio = {
+    ligado: true, resposta: "Oi! Qual a quantidade e a medida?", alerta: "nenhum", podeSozinho: true,
+    lead: { perfil: "icp", quantidade_total: 5000, motivo: "" }, conversaNova: true, clienteCadastrado: false, manualRecente: false,
+    enviadasHoje: 0, maxPorDia: 6, jaEncerrouPequeno: false, precosDoFiltro: [], conversaViva: true,
+  }
+  it("é o padrão; false desfaz", () => { expect(conversaViva(undefined)).toBe(true); expect(conversaViva({ conversaViva: false })).toBe(false) })
+  it("MQL, bom negócio, decisão sua e 'a IA pediu' não calam mais", () => {
+    expect(travaDoEnvio({ ...base, emMql: true })).toBeNull()
+    expect(travaDoEnvio({ ...base, alerta: "decisao_sua", podeSozinho: false })).toBeNull()
+    expect(travaDoEnvio({ ...base, alerta: "prazo" })).toBeNull()
+  })
+  it("com a chave desligada, volta a calar", () => {
+    expect(travaDoEnvio({ ...base, conversaViva: false, emMql: true })).toMatch(/MQL/)
+    expect(travaDoEnvio({ ...base, conversaViva: false, lead: { ...base.lead, perfil: "pequeno" }, alerta: "decisao_sua" })).toMatch(/precisa de você/)
+  })
+  it("as travas firmes ficam", () => {
+    expect(travaDoEnvio({ ...base, manualRecente: true })).toMatch(/você está/)
+    expect(travaDoEnvio({ ...base, alerta: "desconto" })).toMatch(/desconto/)
+    expect(travaDoEnvio({ ...base, resposta: "Sai por R$ 9,99 a unidade." })).toMatch(/valor/)
+    expect(travaDoEnvio({ ...base, resposta: "Nosso sistema automático responde." })).toMatch(/sistema/)
+    expect(travaDoEnvio({ ...base, enviadasHoje: 30, maxPorDia: 30 })).toMatch(/já respondeu/)
+    expect(travaDoEnvio({ ...base, clienteCadastrado: true })).toMatch(/cliente/)
+  })
+})
