@@ -67,8 +67,9 @@ const CONTATO_DO_FELIPE = /\b(?:whats(?:app)?|zap|telefone|n[úu]mero|celular|co
 // Telefone no texto (com ou sem DDD, +55, wa.me): qualquer um vira pendência. A equipe decide se era o da empresa.
 const TELEFONE = /(?<!\d)(?:\+?55[\s.-]?)?\(?\d{2}\)?[\s.-]?9?\d{4}[\s.-]?\d{4}(?!\d)/
 
-export function assinaComoFelipe(texto: string): boolean {
-  if (SOU_FELIPE.test(texto)) return true
+export function assinaComoFelipe(texto: string, o: { abertura?: boolean } = {}): boolean {
+  // Abertura (primeira mensagem sem IA): o Felipe mandou manter o nome (15/12/2026); fora dela a trava vale
+  if (!o.abertura && SOU_FELIPE.test(texto)) return true
   const linhas = texto.split(/\n/).map(l => l.trim()).filter(Boolean)
   return linhas.slice(-2).some(l => ASSINATURA.test(l)) || ASSINATURA_NO_FIM.test(texto.trim())
 }
@@ -98,6 +99,8 @@ export type EntradaTravas = {
   excluido?: boolean
   listaBloqueada?: ListaBloqueada
   telefonesLiberados?: string[]
+  /** Primeira mensagem (saudação de abertura): a trava SOU_FELIPE não vale, as demais sim. */
+  abertura?: boolean
 }
 
 /** Primeira trava que segura o envio, na ordem de gravidade, ou null se pode seguir. Pura. */
@@ -106,7 +109,7 @@ export function avaliarTravas(e: EntradaTravas): Bloqueio | null {
   if (bloqueado) return { codigo: "contato_bloqueado", motivo: `contato bloqueado (${bloqueado}): nunca recebe mensagem`, duro: true, pendencia: false }
   if (e.excluido) return { codigo: "excluido", motivo: "pediu para não receber ou foi descartado (lista de exclusão, vale em todos os canais)", duro: true, pendencia: false }
   const texto = e.texto ?? ""
-  if (assinaComoFelipe(texto)) return { codigo: "assina_como_felipe", motivo: "o texto assina ou se apresenta como o Felipe", duro: false, pendencia: true }
+  if (assinaComoFelipe(texto, { abertura: e.abertura })) return { codigo: "assina_como_felipe", motivo: "o texto assina ou se apresenta como o Felipe", duro: false, pendencia: true }
   if (passaContatoDoFelipe(texto, { telefonesLiberados: e.telefonesLiberados })) return { codigo: "contato_pessoal", motivo: "o texto passa um telefone ou manda o cliente falar com o Felipe", duro: false, pendencia: true }
 
   const valores = valoresDoTexto(texto)
