@@ -1457,6 +1457,7 @@ export function Espiada({ conversa, topo, esquerda, fixa, onFixar, onFechar, onA
           <p className="text-[13px] font-semibold truncate" style={{ color: "var(--text-main)" }}>{conversa.nome}</p>
           <p className="text-[10.5px]" style={{ color: "var(--text-faint)" }}>{fixa ? "Esc fecha" : "clique para responder aqui"}</p>
         </div>
+        <EstrelaPerto jid={conversa.jid} />
         <button onClick={onAbrir} className="text-[11.5px] font-semibold px-2.5 h-7 rounded-lg hover:bg-black/5 flex items-center gap-1" style={{ color: "#8456e8" }}>
           Abrir<ChevronRight className="w-3.5 h-3.5" />
         </button>
@@ -1673,6 +1674,7 @@ export function ConversaLateral({ jid, nome, dados, onFechar, onAbrir, responder
           <p className="text-[13px] font-semibold truncate" style={{ color: "var(--text-main)" }}>{nome}</p>
           <p className="text-[10.5px]" style={{ color: "var(--text-faint)" }}>Conversa no WhatsApp · Esc fecha</p>
         </div>
+        <EstrelaPerto jid={jid} />
         {responder && <ProximoPasso jid={jid} />}
         <button onClick={onAbrir} className="text-[11.5px] font-semibold px-2.5 h-7 rounded-lg hover:bg-black/5 flex items-center gap-1" style={{ color: "#8456e8" }}>
           Abrir<ChevronRight className="w-3.5 h-3.5" />
@@ -1729,5 +1731,30 @@ export function ConversaLateral({ jid, nome, dados, onFechar, onAbrir, responder
         </div>
       )}
     </div>
+  )
+}
+
+// Estrela "Perto de você" nos pop-ups de conversa (Painel, Calendário, espiar na lista): lê e grava sozinha
+function EstrelaPerto({ jid }: { jid: string }) {
+  const [marcado, setMarcado] = useState<boolean | null>(null)
+  useEffect(() => {
+    let vivo = true
+    fetch("/api/perto?so=jids").then(r => r.ok ? r.json() : null).then(d => { if (vivo) setMarcado(Array.isArray(d?.jids) && d.jids.includes(jid)) }).catch(() => vivo && setMarcado(false))
+    return () => { vivo = false }
+  }, [jid])
+  const alternar = () => {
+    if (marcado === null) return
+    const tinha = marcado
+    setMarcado(!tinha)
+    fetch("/api/perto", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jid, acao: tinha ? "tirar" : "por" }) })
+      .then(r => { if (!r.ok) throw new Error(); window.dispatchEvent(new Event("perto:mudou")) }).catch(() => setMarcado(tinha))
+  }
+  return (
+    <button onClick={alternar} disabled={marcado === null} aria-pressed={!!marcado}
+      title={marcado ? "Tirar de Perto de você" : "Pôr em Perto de você (fica à mão no Painel)"} aria-label={marcado ? "Tirar de Perto de você" : "Pôr em Perto de você"}
+      className="w-7 h-7 rounded-lg grid place-items-center transition-colors hover:bg-black/5 disabled:opacity-40"
+      style={{ color: marcado ? "#c57800" : "var(--text-sub)", background: marcado ? "rgba(197,120,0,0.10)" : undefined }}>
+      <Star className="w-4 h-4" fill={marcado ? "currentColor" : "none"} />
+    </button>
   )
 }
