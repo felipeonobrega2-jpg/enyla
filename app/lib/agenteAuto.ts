@@ -37,6 +37,7 @@ import { contatoBloqueadoAgora, travasAntesDoEnvio } from "./travasAtendimento"
 import { notificar, LINK_SISTEMA } from "./notificar"
 import { limparEmojis, leadEstaRindo } from "./estilo"
 import { escolherMidia, MidiaAgente } from "./midiaAgente"
+import { decidirPromessaRepetida } from "./promessaRepetida"
 
 const DIAS_CONVERSA_NOVA = 4
 // MQL: o agente conduz até ter tudo para orçar; passou disso sem fechar os dados, a conversa é sua
@@ -821,6 +822,20 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
       if (pend) r.resposta = `${r.resposta.trim()}\n${linkPedido(pend.id)}`
       else if (segurouPelaFoto) r.resposta = TEXTO_PEDE_MEDIDA
       else { r.pode_enviar_sozinho = false; r.motivo_alerta = "falou do orçamento/link, mas nenhum orçamento saiu" }
+    }
+  }
+
+  // Promessa repetida (#381): já prometeu voltar ("já te falo") sem preço; não repete. Frase honesta e curta, e a conversa
+  // vai para "Orçamento para fazer" (passo orcar) com o resumo, para o Felipe. Só troca o texto; o envio segue as mesmas travas.
+  {
+    const dec = decidirPromessaRepetida({ resposta: r.resposta, mensagens: conversa.mensagens, quantidade: r.dados?.quantidade ?? r.lead.quantidade_total, resumo: r.dados?.resumo })
+    if (dec.reescrever) {
+      r.resposta = dec.resposta
+      const agoraIso = new Date()
+      await mudarConfig((d: { proximosPassos?: Record<string, { tipo: string; em: string; ate: string; nota?: string }> }) => {
+        if (d.proximosPassos?.[jid]?.tipo === "orcar") return null
+        return { proximosPassos: { ...(d.proximosPassos ?? {}), [jid]: { tipo: "orcar", em: agoraIso.toISOString(), ate: new Date(agoraIso.getTime() + 14 * 86_400_000).toISOString(), nota: dec.nota } } }
+      }).catch(() => null)
     }
   }
 
