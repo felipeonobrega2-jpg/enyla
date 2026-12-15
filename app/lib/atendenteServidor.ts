@@ -126,7 +126,7 @@ export async function atender(jid: string, opts: { cfg?: Cfg; automatico?: boole
       return { ok: true, r, conversa: conversaLida }
     }
   }
-  const saudacaoA = saudacaoDoFiltro(filtroDoAgente(cfg))
+  const saudacaoA = saudacaoDoFiltro(filtroDoAgente(cfg, false))
   const saudacao = saudacaoA ? aberturaPara(jid, saudacaoA, cfg.aberturaTeste).texto : null
   if (abertura && saudacao) {
     const r: ResultadoAtendente = {

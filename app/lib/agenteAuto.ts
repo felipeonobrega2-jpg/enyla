@@ -854,7 +854,7 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
   }
   // Travas compartilhadas (travasAtendimento): depois da IA, antes de qualquer envio. Segura e cria pendência; não muda o texto
   const travaCompartilhada = r.resposta
-    ? await travasAntesDoEnvio({ texto: r.resposta, canal: "whatsapp", jid, nome: conversa.nome, destino: { telefone: c.telefone }, offset, precosPermitidos: ctx.precosDoFiltro, cliente: conversa.nome ?? undefined }).catch(() => null)
+    ? await travasAntesDoEnvio({ texto: r.resposta, canal: "whatsapp", jid, nome: conversa.nome, destino: { telefone: c.telefone }, offset, precosPermitidos: ctx.precosDoFiltro, cliente: conversa.nome ?? undefined, abertura: /^Primeiro contato \((?:mensagem do anúncio|lead novo)\)/.test(r.lead.motivo ?? "") }).catch(() => null)
     : null
   const levantando = !conversa.clienteCadastrado && (!!coletandoMql || ehQualificado(r.lead.perfil)) && !!faltaFicha(r.dados)
     && perguntasLevantando(cfg, jid) < MAX_PERGUNTAS_MQL

@@ -98,6 +98,8 @@ export type EntradaTravas = {
   excluido?: boolean
   listaBloqueada?: ListaBloqueada
   telefonesLiberados?: string[]
+  /** É a abertura (primeira mensagem do lead novo): pode se apresentar com o nome do Felipe (ordem de 15/12/2026). Vale só para SOU_FELIPE. */
+  abertura?: boolean
 }
 
 /** Primeira trava que segura o envio, na ordem de gravidade, ou null se pode seguir. Pura. */
@@ -106,7 +108,7 @@ export function avaliarTravas(e: EntradaTravas): Bloqueio | null {
   if (bloqueado) return { codigo: "contato_bloqueado", motivo: `contato bloqueado (${bloqueado}): nunca recebe mensagem`, duro: true, pendencia: false }
   if (e.excluido) return { codigo: "excluido", motivo: "pediu para não receber ou foi descartado (lista de exclusão, vale em todos os canais)", duro: true, pendencia: false }
   const texto = e.texto ?? ""
-  if (assinaComoFelipe(texto)) return { codigo: "assina_como_felipe", motivo: "o texto assina ou se apresenta como o Felipe", duro: false, pendencia: true }
+  if (!e.abertura && assinaComoFelipe(texto)) return { codigo: "assina_como_felipe", motivo: "o texto assina ou se apresenta como o Felipe", duro: false, pendencia: true }
   if (passaContatoDoFelipe(texto, { telefonesLiberados: e.telefonesLiberados })) return { codigo: "contato_pessoal", motivo: "o texto passa um telefone ou manda o cliente falar com o Felipe", duro: false, pendencia: true }
 
   const valores = valoresDoTexto(texto)

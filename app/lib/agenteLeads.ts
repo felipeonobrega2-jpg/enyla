@@ -373,8 +373,12 @@ export function filtroDoModo(filtro: string, parceiro: boolean): string {
   const sec = /^LEAD PEQUENO[^\n]*\n[\s\S]*?(?=\n\n[A-ZÇÃÕÉÊÍÓÚ][A-ZÇÃÕÉÊÍÓÚ ]+\n|(?![\s\S]))/m
   return sec.test(faixa) ? faixa.replace(sec, SECAO_DIGITAL) : `${faixa}\n\n${SECAO_DIGITAL}\n(Esta regra vale sobre qualquer outra sobre lead pequeno acima.)`
 }
-export const filtroDoAgente = (cfg: { filtroLeads?: string; agenteAuto?: { pequenoParceiro?: boolean } }) =>
-  limparAbertura(filtroDoModo(filtroEfetivo(cfg.filtroLeads), cfg.agenteAuto?.pequenoParceiro !== false))
+// `limpar = false` devolve o filtro como está salvo: só a saudação da abertura usa assim (a ordem do Felipe de 15/12/2026
+// é manter o nome na primeira mensagem). O prompt da IA e o resto da conversa seguem limpos.
+export const filtroDoAgente = (cfg: { filtroLeads?: string; agenteAuto?: { pequenoParceiro?: boolean } }, limpar = true) => {
+  const f = filtroDoModo(filtroEfetivo(cfg.filtroLeads), cfg.agenteAuto?.pequenoParceiro !== false)
+  return limpar ? limparAbertura(f) : f
+}
 
 // ── Conhecimento que o agente aprende com os seus atendimentos (agenteAprende) ──
 export type Conhecimento = { id: string; tema: string; texto: string; em: string }
@@ -425,7 +429,7 @@ const SO_ABERTURA = /^(ol[aá]|oi+|opa|e a[ií]|bom dia|boa tarde|boa noite|tudo
 export function saudacaoDoFiltro(filtro: string): string | null {
   const m = filtro.match(/PRIMEIRA MENSAGEM[^\n]*\n([^\n]+)/)
   const t = m?.[1]?.trim()
-  return t && !t.startsWith("-") ? limparAbertura(t) : null
+  return t && !t.startsWith("-") ? t : null
 }
 
 export function soAbertura(msgs: { from_me: boolean; corpo: string | null; tipo: string }[]) {

@@ -2,7 +2,6 @@
 // A = a saudação do filtro (a de sempre); B = a desafiante. Cada lead cai sempre na mesma (pelo número), o sistema
 // mede quantos responderam e quantos disseram o volume em 24 h e, com amostra suficiente e diferença clara, fica com
 // a melhor sozinho. Só regras puras.
-import { limparAbertura } from "./semNomeFelipe"
 
 export type Variante = "A" | "B"
 export type TesteAbertura = {
@@ -16,7 +15,7 @@ export type TesteAbertura = {
 export type Placar = { leads: number; responderam: number; volume: number; mql: number }
 export type MedicaoAbertura = { em: string; A: Placar; B: Placar }
 
-export const ABERTURA_B_PADRAO = "Oi, tudo bem? Aqui é da ENYLA 👋 Quantas caixinhas você precisa, mais ou menos? Umas 500, 1.000, 5.000 ou mais?"
+export const ABERTURA_B_PADRAO = "Oi, tudo bem? Aqui é o Luiz Felipe, da Jerograf / ENYLA 👋 Quantas caixinhas você precisa, mais ou menos? Até 200, 1.000, 5.000 ou mais?"
 export const MINIMO_POR_VARIANTE = 60      // leads em cada uma antes de decidir
 export const DIFERENCA_MINIMA = 0.08       // 8 pontos a mais de "disse o volume"
 export const MAXIMO_POR_VARIANTE = 200     // sem diferença até aqui: empate, fica a de sempre
@@ -32,8 +31,8 @@ export function varianteDoLead(jid: string, t: TesteAbertura | null | undefined)
 
 export function aberturaPara(jid: string, a: string, t: TesteAbertura | null | undefined): { texto: string; variante: Variante } {
   const v = varianteDoLead(jid, t)
-  // O texto salvo no AppConfig pode ter o nome antigo: limpa na hora, sem reescrever o banco
-  return v === "B" && t?.b?.trim() ? { texto: limparAbertura(t.b.trim()), variante: "B" } : { texto: limparAbertura(a), variante: "A" }
+  // Ordem do Felipe (15/12/2026): a abertura mantém o nome. Nada de limpeza aqui; o resto da conversa segue limpo
+  return v === "B" && t?.b?.trim() ? { texto: t.b.trim(), variante: "B" } : { texto: a, variante: "A" }
 }
 
 // Qual variante foi esta mensagem (as duas começam igual: compara o texto inteiro, sem emoji, pontuação e caixa)
