@@ -103,7 +103,7 @@ async function receber(d: Dados, hj: string) {
   const linhas = recebiveisDigitais(dig.pedidos, dig.vinculos, hj)
   const resumo = calcularResumoFinanceiro(d.kanban, d.lancamentos, d.negocios as never, idsEntradaNaoReceita(d.cfg.categoriasReceita as never))
   // Mesma função da tela inicial: a receber de pedidos (sem comissão), comissão pendente e total
-  const { rec, digital, pedidos: aReceberPedidos, comissaoPendente, total } = totaisAReceber(d.kanban, d.lancamentos, d.negocios, d.cfg.pedidosDigitais as PedidoParaReceber[] | undefined)
+  const { rec, digital, pedidos: aReceberPedidos, comissaoPendente, total } = totaisAReceber(d.kanban, d.lancamentos, d.negocios, d.cfg.pedidosDigitais as PedidoParaReceber[] | undefined, dig.vinculos)
   return {
     aReceberTotal: total, aReceberPedidos, comissaoPendente, emAtrasoTotal: r2(resumo.emAtrasoTotal), recebidoTotal: r2(resumo.recebidoTotal),
     aReceberDigital: r2(digital.reduce((s, p) => s + p.aReceber, 0)),
