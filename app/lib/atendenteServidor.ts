@@ -8,7 +8,7 @@ import { clienteClaude, FALLBACK, MODELO } from "./claude"
 import { Vinculos } from "./vinculoWhatsapp"
 import type { Atendimento } from "./atendente"
 import { corrigirCumprimento } from "./atendente"
-import { LeadAvaliado, filtroDoAgente, soAbertura, saudacaoDoFiltro } from "./agenteLeads"
+import { LeadAvaliado, filtroDoAgente, filtroDoAgenteBruto, soAbertura, saudacaoDoFiltro } from "./agenteLeads"
 import { aberturaPara, type TesteAbertura } from "./aberturaAB"
 import { transcreverPendentes } from "./transcricao"
 import { obterMidia } from "./midiaWhatsapp"
@@ -126,7 +126,7 @@ export async function atender(jid: string, opts: { cfg?: Cfg; automatico?: boole
       return { ok: true, r, conversa: conversaLida }
     }
   }
-  const saudacaoA = saudacaoDoFiltro(filtroDoAgente(cfg))
+  const saudacaoA = saudacaoDoFiltro(filtroDoAgenteBruto(cfg))
   const saudacao = saudacaoA ? aberturaPara(jid, saudacaoA, cfg.aberturaTeste).texto : null
   if (abertura && saudacao) {
     const r: ResultadoAtendente = {
