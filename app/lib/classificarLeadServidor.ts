@@ -13,7 +13,7 @@ import { filtroDoAgente, ehQualificado, dentroDoHorario, type AgenteAuto } from 
 import { conhecimentoNoPrompt, type Conhecimento } from "./agenteAprende"
 import {
   Classificacao, validarClassificacao, etiquetasDaClassificacao, mesmasEtiquetas, conversaParaIA,
-  temSinalDeVolume, temEtiquetaDeMql, pedidoClassificador, mensagensParaIA, classificacaoReaproveitavel, type ClassificacaoGuardada,
+  temSinalDeVolume, temEtiquetaDeMql, pedidoClassificador, mensagensParaIA, classificacaoReaproveitavel, perfilHassan, type ClassificacaoGuardada,
 } from "./classificarLead"
 
 export type Cfg = {
@@ -90,6 +90,10 @@ export async function classificarConversa(jid: string, opts: { cfg?: Cfg; aplica
   if (ultimaDoClienteTs) {
     const guardada: ClassificacaoGuardada = { c, em: new Date().toISOString(), ate: ultimaDoClienteTs }
     await Promise.resolve(supabase.from("whatsapp_conversas").update({ classificacao_guardada: guardada }).eq("jid", jid)).catch(() => null)
+  }
+  // Perfil Hassan (icp=sim, medio=parcial, resto=nao; regra em perfilHassan). Update à parte: se falhar, a classificação segue igual.
+  if (ultimaDoClienteTs) {
+    await Promise.resolve(supabase.from("whatsapp_conversas").update({ perfil_hassan: perfilHassan(c.perfil) }).eq("jid", jid)).catch(() => null)
   }
   if (opts.aplicar === false) return { classificacao: c, mudou: false, virouMql: false }
 

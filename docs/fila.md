@@ -82,6 +82,7 @@ Fila única, compartilhada entre o Diego (CTO, código construído pelo Claude C
 | 56 | A receber: mesmo total na porta (`?o=financeiro&parte=receber`) e na tela inicial, com os três números (pedidos sem comissão, comissão pendente, total) numa função só. Só leitura | Felipe | — | — | Claude Code | não | (PR da issue #220) |
 | 75 | Banco: botão «Atualizar extrato» (resync da Openi, novas por conta, sem exigir Pluggy) e `acao=sincronizar_banco` na porta (CFO; 1 a cada 5 min e 20 por dia, gravado no banco, dividido com o botão) | CFO (pedido do Felipe, issue #327; pedido de C-level já vem aprovado) | — | — | Claude Code | não | (PR da issue #327) |
 | 76 | Banco: recebimento de cliente com regra aprendida não pula a conciliação do pedido (etapa 4 antes da 3 nas entradas; refaz sugestões "criar" de regra) | Felipe (issue #359) | — | — | Claude Code | não | (PR da issue #359) |
+| 77 | Perfil Hassan (`perfil_hassan`: icp=sim, medio=parcial, resto=nao) preenchido pelo classificador; `ctwa_clid` do clique guardado; porta `?o=detalhe&area=marketing` traz sim/parcial por campanha e semana. Medição interna: NÃO envia nada à Meta Conversions API (outro PR, depende do Felipe) | CTO (Diego), regra confirmada pela CMO em 08/12/2026 | — | — | Claude Code | não (só medição interna; envio à Meta fica fora) | (PR da issue #357) |
 
 Os prazos dos itens 3, 4 e 5 vêm da decisão de 23/11/2026: as cinco ferramentas da diretoria até 11/12/2026. Os itens 1 e 2 vencem antes, em 30/11/2026.
 
