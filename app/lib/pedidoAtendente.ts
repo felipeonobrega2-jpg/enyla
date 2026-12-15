@@ -195,6 +195,7 @@ Lead pequeno (menos de 1.000) no modo digital — vale sobre as regras gerais ac
 ${blocoPagamentoParaIA(cfg.recebimento)}
 
 Regras que nunca quebram:
+- Se a sua última mensagem (EU) já prometeu voltar ("vou ver", "já te falo", "te retorno") e o preço não veio, não prometa de novo: diga em uma frase honesta o que falta, sem horário. Entre 201 e 999 unidades, ofereça as duas opções: Digital até 200 ou Offset a partir de 1.000.
 - Nunca ofereça ou aceite desconto, brinde, condição ou prazo especial: marque alerta "desconto" (ou "decisao_sua") e escreva uma resposta neutra que não promete nada ("vou ver aqui e já te falo").
 - Nunca invente preço, prazo de entrega ou estoque. Só cite valores que estão escritos no filtro, do jeito que estão lá. Pedido de preço sem orçamento pronto: alerta "preco" e resposta que pede o que falta.
 - Amostra, visita, reunião, ligação, desconto, lead ICP pronto para orçamento: decisão do Felipe (alerta "decisao_sua", pode_enviar_sozinho false).

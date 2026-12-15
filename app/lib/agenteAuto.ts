@@ -6,6 +6,8 @@
 
 import { lerConfigLinha } from "./configAtomica"
 import { cotarItens, montarPedidosDoGrupo, mudouOGrupo, trouxeDadosNovos, pedidosDoGrupo, textoLinkGrupo, registrarNegociacao, totalPedido } from "./digital"
+import { travaPromessaRepetida, faixaSemOrcamento } from "./promessaRepetida"
+import { DIAS_ORCAR_MANUAL, type Passos } from "./hoje"
 import { cotarDigital, montarPedido, pedidoDaConversa, mudouACotacao, textoLinkPedido, valoresDoPedido, PedidoDigital, pedidoPendente, textoLembreteDigital, itensDoLembrete, followUpDigitalBarrado, FOLLOWUP_DIGITAL_LIGADO, lembreteDigitalAgora, ADIOU, prometeLinkSemLink, TEXTO_PEDE_MEDIDA } from "./digital"
 import { linkPedido } from "./digitalLink"
 import { faltaParaProposta, faltaParaOrcar } from "./propostaPronta"
@@ -851,6 +853,31 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
   if (offset && r.resposta) {
     const t = travaOffset(r.resposta, { fichaCompleta: !faltaParaFichaOffset(r.dados) })
     if (t.reescrita) { r.resposta = t.resposta; r.alerta = "decisao_sua"; r.pode_enviar_sozinho = false; r.motivo_alerta = `Offset: resposta corrigida (${t.motivos.join(", ")}); o Felipe revisa` }
+  }
+  // Promessa repetida (#381): se a nossa última promessa de "vou ver / já te falo" ficou sem preço, não promete de novo.
+  // Faixa 201–999: oferece as duas opções (Digital até 200 ou Offset 1.000+). Sem como orçar: uma frase honesta e a
+  // conversa vai para "Orçamento para fazer" do Felipe. Offset (1.000+) e orçamento que saiu agora ficam como estão.
+  if (!offset && !novoPedido && r.alerta !== "desconto" && r.resposta) {
+    const q = r.dados?.quantidade ?? r.lead.quantidade_total
+    let digital200: string | null = null
+    if (faixaSemOrcamento(q)) {
+      const c200 = cotarDigital({ ...r.dados, quantidade: 200 } as never, cfg.digital)
+      if (c200.ok) digital200 = c200.total.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    }
+    const t = travaPromessaRepetida(r.resposta, { mensagens: conversa.mensagens, quantidade: q, digital200 })
+    if (t.reescrita) {
+      r.resposta = t.resposta
+      if (digital200) ctx.precosDoFiltro.push(digital200.replace(/\./g, ""))
+      if (t.marcarOrcar) {
+        r.motivo_alerta = t.motivo ?? ""
+        await gravarCfg(d => {
+          const passos = ((d as { proximosPassos?: Passos }).proximosPassos ?? {})
+          if (passos[jid]?.tipo === "orcar") return null
+          const agoraIso = new Date()
+          return { proximosPassos: { ...passos, [jid]: { tipo: "orcar", em: agoraIso.toISOString(), ate: new Date(agoraIso.getTime() + DIAS_ORCAR_MANUAL * 86_400_000).toISOString(), nota: (r.dados?.resumo || "Atendente sem como orçar").slice(0, 120) } } } as never
+        }).catch(() => null)
+      }
+    }
   }
   // Travas compartilhadas (travasAtendimento): depois da IA, antes de qualquer envio. Segura e cria pendência; não muda o texto
   const travaCompartilhada = r.resposta
