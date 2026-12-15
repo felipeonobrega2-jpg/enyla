@@ -26,7 +26,7 @@ import { garantirTelefone } from "./contatosServidor"
 import { textoAvisoReativacao } from "./reativacao"
 import {
   AgenteAuto, RegistroAgente, PerfilLead, travaDoEnvio, partesDaResposta, valoresEmReais, ehMensagemAutomaticaDoWhatsapp, ehSaudacaoAutomaticaDoLead, TEXTO_SEM_IA, filtroEfetivo, travaPromessaDeOrcamento,
-  organizarLead, semFollowUp, ETIQUETA_PERFIL, ehQualificado, jaViuVitrine, VITRINE_PADRAO, textoAvisoMql, ehSemCredito, proximoFollowUp, horarioDeFollowUp, dentroDoHorario, ehEtiquetaDoAgente, COR_ETIQUETA_AGENTE, ETIQUETAS_AGENTE,
+  organizarLead, semFollowUp, ETIQUETA_PERFIL, ehQualificado, jaViuVitrine, VITRINE_PADRAO, textoAvisoMql, ehSemCredito, proximoFollowUp, horarioDeFollowUp, dentroDoHorario, dentroDoHorarioDeLead, conversaViva, pedeProdutoQueNaoFazemos, RESPOSTA_PRODUTO_QUE_NAO_FAZEMOS, ehEtiquetaDoAgente, COR_ETIQUETA_AGENTE, ETIQUETAS_AGENTE,
   marcar, marcosDoRegistro, Marcos, paradoParaRetomar,
 } from "./agenteLeads"
 import { corrigirCumprimento, type DadosPedido } from "./atendente"
@@ -489,7 +489,7 @@ export async function agendarResposta(msgId: string, origem: string) {
     await boasVindasParceiro(await jidDaMensagem(msgId)).catch(() => null)
   }
   const cfg = await lerCfg()
-  if (!cfg.agenteAuto?.ligado || !dentroDoHorario(cfg.agenteAuto.horario)) {
+  if (!cfg.agenteAuto?.ligado || !dentroDoHorarioDeLead(cfg.agenteAuto)) {
     // Desligado (ou fora do horário dele), o agente não responde; mas resposta a uma retomada ainda vira aviso para você.
     // Fora do horário, quem ficou esperando é respondido quando o horário abrir (retomar parados, aos poucos).
     const jid = await aindaEhAUltima(msgId)
@@ -628,7 +628,7 @@ async function responderProspectoParceiro(cfg: CfgAgente, msgId: string, jid: st
 export async function responderSozinho(msgId: string, opts: { atrasada?: boolean } = {}) {
   const cfg = await lerCfg()
   const auto = cfg.agenteAuto
-  if (!auto?.ligado || !dentroDoHorario(auto.horario)) return
+  if (!auto?.ligado || !dentroDoHorarioDeLead(auto)) return
   const inicio = Date.now()
   // Saudação automática do lead: antes da espera, de aindaEhAUltima, do semFollowUp e da IA
   if (await segurarSaudacaoDoLead(cfg, msgId).catch(() => false)) return
@@ -688,7 +688,7 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
     const falta = pediuMedida ? null : ehQuantidadeOffset(antes?.quantidade) ? faltaParaFichaOffset(antes) : faltaParaOrcar(antes)
     if (!falta || perguntasLevantando(cfg, jid) >= MAX_PERGUNTAS_MQL) {
       // Orçamento do Offset é do Felipe (proposta automática desligada até melhorar)
-      if (!opts.atrasada) return   // esperando há 20+ min: o agente responde (sem preço) e a proposta segue com você
+      if (!opts.atrasada && !conversaViva(auto)) return   // (conversa viva: o agente segue conduzindo, sem preço) esperando há 20+ min: o agente responde (sem preço) e a proposta segue com você
     } else coletandoMql = falta
   }
   if (!conversaNova && !opts.atrasada) return
@@ -722,6 +722,12 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
     return registrar({ em: new Date().toISOString(), jid, nome: c.nome, perfil: "indefinido", enviou: false, texto: "", motivo: ehSemCredito(a.erro) ? "IA sem crédito na Anthropic" : `IA falhou: ${a.erro.slice(0, 120)}` })
   }
   const { r, conversa } = a
+  // Produto que não fazemos (sacola, saco de lixo): resposta curta fixa, em vez de o lead ficar sem resposta.
+  // Não vale para bom negócio/MQL (esse é do Felipe), cliente cadastrado, nem se já dissemos isso nesta conversa.
+  const foraDoCatalogo = !conversa.clienteCadastrado && !mqlAtual && !ehQualificado(r.lead.perfil)
+    && pedeProdutoQueNaoFazemos(conversa.mensagens.filter(m => !m.from_me).map(m => m.corpo ?? ""))
+    && !conversa.mensagens.some(m => m.from_me && /cartuchos de papel cart/i.test(m.corpo ?? ""))
+  if (foraDoCatalogo) { r.resposta = RESPOSTA_PRODUTO_QUE_NAO_FAZEMOS; r.alerta = "nenhum"; r.pode_enviar_sozinho = true }
   // A IA respondeu: o aviso de "sem crédito" sai da tela (ficava 3 h mesmo depois da recarga)
   if (cfg.agenteSemCreditoEm) await gravarCfg(() => ({ agenteSemCreditoEm: null } as never)).catch(() => null)
   // Perfil do lead: o classificador é a fonte (prova do volume no que o cliente disse; menos de 1.000 nunca é MQL).
@@ -859,12 +865,13 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
   const levantando = !conversa.clienteCadastrado && (!!coletandoMql || ehQualificado(r.lead.perfil)) && !!faltaFicha(r.dados)
     && perguntasLevantando(cfg, jid) < MAX_PERGUNTAS_MQL
   const travaDaIA = travaDoEnvio({
-    ligado: true, resposta: r.resposta, alerta: r.alerta, podeSozinho: r.pode_enviar_sozinho, lead: r.lead,
-    conversaNova, clienteCadastrado: conversa.clienteCadastrado, manualRecente, emMql: false, ...ctx,
+    ligado: true, resposta: r.resposta, alerta: r.alerta, podeSozinho: r.pode_enviar_sozinho,
+    lead: foraDoCatalogo && r.lead.perfil === "nao_lead" ? { ...r.lead, perfil: "indefinido" } : r.lead,
+    conversaNova, clienteCadastrado: conversa.clienteCadastrado, manualRecente, emMql: false, conversaViva: conversaViva(auto), ...ctx,
     // Lead bom ainda sem quantidade e medida: o agente segue levantando até a proposta poder ser montada
     coletando: levantando,
     // Digital / quantidade pequena é todo da IA (pedido do Felipe, 19/11): só o firme segura
-    naoDeixarEsperando: !!opts.atrasada || r.lead.perfil === "pequeno" || (c.etiquetas ?? []).includes(ETIQUETAS_AGENTE.digital),
+    naoDeixarEsperando: !!opts.atrasada || foraDoCatalogo || r.lead.perfil === "pequeno" || (c.etiquetas ?? []).includes(ETIQUETAS_AGENTE.digital),
   })
   const trava = travaCompartilhada ? `precisa de você: ${travaCompartilhada.motivo}` : travaDaIA
   // Lead pequeno só vai para Descartado depois de orientado (senão sumiria da sua lista sem resposta)
@@ -912,6 +919,9 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
   // Lead pequeno/digital não vira aviso para você: você fica só com o que vale a pena
   const ehPequeno = r.lead.perfil === "pequeno" || (c.etiquetas ?? []).includes(ETIQUETAS_AGENTE.digital)
   if (trava && !viraMql && !ehPequeno && TRAVAS_COM_AVISO.some(t => trava.startsWith(t))) await avisarSegurado(cfg, c, trava + (r.motivo_alerta ? ` · ${r.motivo_alerta}` : ""), r.resposta).catch(() => null)
+  // Conversa viva: o alerta (decisão sua, prazo, preço de Offset) não cala a IA; o Felipe é avisado só se for bom negócio
+  if (conversaViva(auto) && !trava && !velha && !viraMql && ehQualificado(r.lead.perfil) && r.alerta !== "nenhum" && r.alerta !== "preco")
+    await avisarSegurado(cfg, c, `precisa de você (${r.alerta}): a conversa segue com a IA até você entrar${r.motivo_alerta ? ` · ${r.motivo_alerta}` : ""}`, r.resposta).catch(() => null)
   // Digital sem preço na tabela (quantidade acima da tabela, caixa maior que A3): aviso uma vez por conversa
   if (semTabela && !log.some(l => l.passo === "Sem tabela")) {
     await avisarSegurado(cfg, c, `orçamento digital sem preço na tabela: ${semTabela}`, trava || velha ? "" : r.resposta).catch(() => null)
@@ -955,7 +965,7 @@ async function pegarRodada(campo: "agenteRetomadaEm" | "agenteFollowupEm", minut
 export async function talvezRetomarParados(origem: string): Promise<string> {
   const cfg = await lerCfg()
   if (!cfg.agenteAuto?.ligado) return "agente desligado"
-  if (!dentroDoHorario(cfg.agenteAuto.horario)) return "fora do horário"
+  if (!dentroDoHorarioDeLead(cfg.agenteAuto)) return "fora do horário"
   if (!await pegarRodada("agenteRetomadaEm", 3)) return "rodada já feita"
   const agora = Date.now()
   const { data: convs } = await supabase.from("whatsapp_conversas").select("jid, etiquetas, status_lead, ultima_recebida_at, ultima_enviada_at")
@@ -963,7 +973,7 @@ export async function talvezRetomarParados(origem: string): Promise<string> {
   // A última "enviada" da conversa pode ser só automática do WhatsApp Business ("fora do horário", botões sem
   // texto, que chegam até horas depois): a conversa entra e a mensagem certa é conferida abaixo, ignorando essas
   const estadosLead = await lerEstadosLead().catch(() => new Map())   // lead perdido com motivo: o Atendente não retoma
-  const candidatas = (convs ?? []).filter(c => !deveIgnorar(c.jid) && !["mql", "descartado", "perdido"].includes(c.status_lead ?? "")
+  const candidatas = (convs ?? []).filter(c => !deveIgnorar(c.jid) && !(conversaViva(cfg.agenteAuto) ? ["descartado", "perdido"] : ["mql", "descartado", "perdido"]).includes(c.status_lead ?? "")
     && !(c.etiquetas ?? []).includes("Fornecedora") && !!c.ultima_recebida_at && !perdidoAtivo(estadosLead.get(c.jid), c.ultima_recebida_at))
   const logTodo = cfg.agenteLog ?? []
   // Retomada cuja resposta não saiu (WhatsApp fora do ar) não conta: tenta de novo
@@ -1116,7 +1126,7 @@ export async function followUps(cfg: Awaited<ReturnType<typeof lerCfg>>) {
       return registrar({ ...base, perfil: "indefinido", enviou: false, texto: "", motivo: "3 follow-ups sem resposta: foi para Perdido", passo: "Sem resposta" })
     }
     const nivel = passo!.nivel
-    if (c.status_lead === "mql") {
+    if (c.status_lead === "mql" && !conversaViva(cfg.agenteAuto)) {
       await aplicar(c, passo!.etiquetas, null)
       return registrar({ ...base, perfil: "icp", enviou: false, texto: "", motivo: `F${nivel}: MQL sem resposta, é com você`, passo: `F${nivel}` })
     }
@@ -1170,7 +1180,7 @@ export async function followUps(cfg: Awaited<ReturnType<typeof lerCfg>>) {
     r.resposta = limparEmojis(r.resposta, emojiCtx(conversa.mensagens, cfg))
     const trava = travaDoEnvio({
       ligado: true, resposta: r.resposta, alerta: r.alerta, podeSozinho: r.pode_enviar_sozinho, lead: r.lead,
-      conversaNova: recente, clienteCadastrado: conversa.clienteCadastrado, manualRecente: await voceNaConversa(c.jid, log, cfg), emMql: false,
+      conversaNova: recente, clienteCadastrado: conversa.clienteCadastrado, manualRecente: await voceNaConversa(c.jid, log, cfg), emMql: false, conversaViva: conversaViva(cfg.agenteAuto),
       ...contexto(cfg, log, c.jid),
     })
     const dados = { ...base, perfil: r.lead.perfil, texto: r.resposta, passo: `F${nivel}` }
