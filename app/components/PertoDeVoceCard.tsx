@@ -25,7 +25,10 @@ export function PertoDeVoceCard({ onAbrirConversa }: { onAbrirConversa: (jid: st
   useEffect(() => {
     carregar()
     const t = setInterval(() => { if (!document.hidden) carregar() }, 180_000)
-    return () => clearInterval(t)
+    // Estrela marcada num pop-up de conversa: a lista atualiza na hora
+    const mudou = () => carregar()
+    window.addEventListener("perto:mudou", mudou)
+    return () => { clearInterval(t); window.removeEventListener("perto:mudou", mudou) }
   }, [])
 
   const mandar = (jid: string, acao: string, nota?: string) =>
