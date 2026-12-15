@@ -4,6 +4,7 @@
 //  3. WhatsApp desconectado há 5+ min: aviso no celular (pelo ntfy, já que o WhatsApp está fora).
 import { lerConfigLinha } from "./configAtomica"
 import { supabase } from "./supabase"
+import type { MarcaTentativa } from "./marcaTentativa"
 import { mudarConfig } from "./configAtomica"
 import { notificar, LINK_SISTEMA } from "./notificar"
 
@@ -175,9 +176,8 @@ export async function ultimaReal(jid: string) {
 async function recuperarFila(cfg: Cfg, agora: Date, vagas: { n: number }, despachadas: Set<string>) {
   const fila = (cfg.respostasPendentes ?? []).filter(p => agora.getTime() - new Date(p.em).getTime() < HORAS_FILA * 3600_000)
   if (!fila.length) return null
-  const { dentroDoHorario } = await import("./agenteLeads")
-  const h = (cfg.agenteAuto as { horario?: unknown } | undefined)?.horario
-  if (h && !dentroDoHorario(h as never)) return { fila: fila.length, despachadas: 0, motivo: "fora do horário" }
+  const { dentroDoHorarioDeLead } = await import("./agenteLeads")
+  if (!dentroDoHorarioDeLead(cfg.agenteAuto as never)) return { fila: fila.length, despachadas: 0, motivo: "fora do horário" }
   const { leadQuente } = await import("./agenteAuto")
   const { data: convs } = await supabase.from("whatsapp_conversas").select("jid, etiquetas, status_lead").in("jid", fila.map(p => p.jid))
   const info = new Map((convs ?? []).map(c => [c.jid as string, c as { etiquetas: string[] | null; status_lead: string | null }]))
@@ -255,8 +255,8 @@ async function cobrarPromessas(cfg: Cfg & { promessasEm?: string; promessasCobra
 }
 
 async function cuidarDeQuemEspera(cfg: Cfg & { vigiaTentou?: string[]; esperaAvisada?: Record<string, string>; esperaAvisoEm?: string; agenteAuto?: { horario?: { dias?: number[]; inicio?: string; fim?: string }; avisoNumero?: string } }, agora: Date, vagas: { n: number }, despachadas: Set<string>) {
-  const { dentroDoHorario } = await import("./agenteLeads")
-  if (cfg.agenteAuto?.horario && !dentroDoHorario(cfg.agenteAuto.horario as never)) return "fora do horário"
+  const { dentroDoHorarioDeLead } = await import("./agenteLeads")
+  if (!dentroDoHorarioDeLead(cfg.agenteAuto as never)) return "fora do horário"
   const { quemEspera, tempoEspera, paraOFelipe } = await import("./esperando")
   const { data } = await supabase.from("whatsapp_conversas").select("jid, nome, etiquetas, status_lead, ultima_msg, ultima_recebida_at, ultima_enviada_at, proxima_acao, fechada_em")
     .not("jid", "like", "%@g.us").gte("ultima_recebida_at", new Date(agora.getTime() - 7 * 86_400_000).toISOString()).limit(1000)
@@ -269,7 +269,9 @@ async function cuidarDeQuemEspera(cfg: Cfg & { vigiaTentou?: string[]; esperaAvi
   // O agente tenta uma vez por mensagem, nas vagas que a fila de recuperação deixou (cada uma numa função própria)
   // vigiaTentouV3 (19/11, "ninguém sem resposta"): cada mensagem esperando ganha uma tentativa com as regras novas,
   // em que só segura o que nunca pode sair (preço fora da tabela, fala de robô, não é lead)
-  const tentou = new Set((cfg as { vigiaTentouV3?: string[] }).vigiaTentouV3 ?? [])
+  // A marca vale 6 h; marca antiga (só o id, sem data) conta como vencida e ganha uma nova tentativa
+  const { idsJaTentados, comNovasMarcas } = await import("./marcaTentativa")
+  const tentou = idsJaTentados((cfg as { vigiaTentouV3?: MarcaTentativa[] }).vigiaTentouV3, agora.getTime())
   const novasTentativas: string[] = []
   const motivos: { jid: string; motivo: string }[] = []
   const respondidas = despachadas
@@ -286,7 +288,7 @@ async function cuidarDeQuemEspera(cfg: Cfg & { vigiaTentou?: string[]; esperaAvi
     else motivos.push({ jid: e.jid, motivo: `despachar falhou (HTTP ${r.status}${r.erro ? ` ${r.erro}` : ""})` })   // não conta como tentada: tenta de novo na próxima rodada
   }
   const motivosPulo = motivos.slice(0, 20)
-  if (novasTentativas.length) await mudarConfig((d: typeof cfg & { vigiaTentouV3?: string[] }) => ({ vigiaTentouV3: [...novasTentativas, ...(d.vigiaTentouV3 ?? [])].slice(0, 5000) }))
+  if (novasTentativas.length) await mudarConfig((d: typeof cfg & { vigiaTentouV3?: MarcaTentativa[] }) => ({ vigiaTentouV3: comNovasMarcas(d.vigiaTentouV3, novasTentativas, agora.getTime()) }))
   // O resto é seu: aviso no WhatsApp (no máximo uma mensagem a cada 30 min; cada conversa a cada 3 h)
   const avisadas = cfg.esperaAvisada ?? {}
   const paraAvisar = lista.filter(e => !respondidas.has(e.jid) && (!avisadas[e.jid] || agora.getTime() - new Date(avisadas[e.jid]).getTime() > 3 * 3600_000) && paraOFelipe(e))   // só bom negócio com o checklist completo vira aviso seu

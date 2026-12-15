@@ -33,6 +33,8 @@ export type AgenteAuto = {
   avisoNumero?: string        // número que recebe o aviso de MQL no WhatsApp (vazio = o seu próprio chat "Você")
   pequenoParceiro?: boolean   // lead pequeno (menos de 1.000): indica o parceiro digital (padrão) · false: você vende em digital
   horario?: HorarioAgente     // quando ele trabalha (sem = todos os dias, 24 h)
+  conversaViva?: boolean      // padrão (ausente ou true): MQL, "precisa de você" e preço de Offset não silenciam a conversa; false = volta a silenciar
+  janelaLeads?: boolean       // true = volta a valer o horário também para responder lead (padrão: sem janela, 24 h x 7 dias)
 }
 
 // Dias da semana (0 = domingo) e faixa de horas de São Paulo em que o agente trabalha. "00:00"–"24:00" = dia todo;
@@ -57,6 +59,24 @@ export function dentroDoHorario(h: HorarioAgente | null | undefined, d = new Dat
   if (ini < fim) return h.dias.includes(dia) && min >= ini && min < fim
   return (h.dias.includes(dia) && min >= ini) || (h.dias.includes((dia + 6) % 7) && min < fim)   // atravessa a meia-noite
 }
+
+// Responder lead que escreveu (Atendente, Retomada, "Ninguém sem resposta", fila): 24 h x 7 dias (ordem do Felipe, 15/12/2026).
+// O horário configurado só volta a valer para isso com agenteAuto.janelaLeads = true (como desfazer sem revert).
+// Follow-up e outras mensagens nossas sem o lead ter escrito NÃO usam esta função: seguem em dentroDoHorario + 8h–20h.
+export function dentroDoHorarioDeLead(auto: { horario?: HorarioAgente | null; janelaLeads?: boolean } | null | undefined, d = new Date()): boolean {
+  if (auto?.janelaLeads === true) return dentroDoHorario(auto.horario, d)
+  return true
+}
+
+// Produto que não fazemos (sacola, saco de lixo…): o lead recebe uma resposta curta, em vez de ficar sem resposta.
+const FORA_DO_CATALOGO = /sacolas?\b|sacos?\s+(de|para|pra)\s+(lixo|pl[aá]stico|papel|pano)|\bsacos?\s+pl[aá]stic|ecobag|copos?\s+descart/i
+const DO_CATALOGO = /caix|cartuch|r[oó]tulo|etiqueta/i
+export function pedeProdutoQueNaoFazemos(textoDoLead: string[]): boolean {
+  const t = textoDoLead.slice(-2).join(" \n ")
+  return FORA_DO_CATALOGO.test(t) && !DO_CATALOGO.test(textoDoLead.at(-1) ?? "")
+}
+export const RESPOSTA_PRODUTO_QUE_NAO_FAZEMOS =
+  "Oi! Esse produto a gente não faz. Aqui o nosso trabalho é com caixinhas e cartuchos de papel cartão. Se precisar de algo nessa linha, me chama que eu te ajudo."
 
 // Aviso de lead bom, mandado no seu WhatsApp: quem é, o que quer e o link para abrir a conversa
 export function textoAvisoMql(a: { nome: string | null; telefone: string | null; perfil: PerfilLead; quantidade: number | null; motivo: string; resumo?: string; dados?: DadosPedido; fichaOffset?: string }) {
@@ -99,7 +119,13 @@ export type RegistroAgente = {
   passo?: string              // "F1", "F2", "F3", "Sem resposta" (follow-up)
 }
 
+// Conversa viva (ordem do Felipe, 15/12): o desvio para o Felipe avisa, mas não cala a IA. Desfazer: agenteAuto.conversaViva = false
+export const conversaViva = (auto: { conversaViva?: boolean } | null | undefined) => auto?.conversaViva !== false
+// Alertas que seguram mesmo com a conversa viva: desconto e reclamação são decisão só do Felipe
+const ALERTAS_QUE_SEGURAM = ["desconto", "reclamacao"]
+
 export type ContextoEnvio = {
+  conversaViva?: boolean      // MQL, bom negócio, "precisa de você" e "a IA pediu" avisam o Felipe mas não silenciam (as travas firmes ficam)
   ligado: boolean
   resposta: string
   alerta: string
@@ -138,6 +164,15 @@ export function travaDoEnvio(c: ContextoEnvio): string | null {
   if (c.lead.perfil === "nao_lead") return "não é lead"
   if (c.naoDeixarEsperando) {
     if (c.manualRecente) return "você está nessa conversa agora"
+    return travaFirme(c)
+  }
+  if (c.conversaViva) {
+    if (c.clienteCadastrado) return "cliente cadastrado: fica com você"
+    if (!c.conversaNova) return "contato antigo: fica com você"
+    if (c.manualRecente) return "você está nessa conversa agora"
+    if (ALERTAS_QUE_SEGURAM.includes(c.alerta)) return `precisa de você (${c.alerta})`
+    if (c.enviadasHoje >= c.maxPorDia) return `já respondeu ${c.enviadasHoje}× hoje`
+    if (c.jaEncerrouPequeno && c.lead.perfil === "pequeno") return "lead pequeno já foi orientado"
     return travaFirme(c)
   }
   // Lead bom com tudo para orçar fica com você; ainda faltando dado, o agente continua levantando (sem passar preço)
@@ -373,8 +408,11 @@ export function filtroDoModo(filtro: string, parceiro: boolean): string {
   const sec = /^LEAD PEQUENO[^\n]*\n[\s\S]*?(?=\n\n[A-ZÇÃÕÉÊÍÓÚ][A-ZÇÃÕÉÊÍÓÚ ]+\n|(?![\s\S]))/m
   return sec.test(faixa) ? faixa.replace(sec, SECAO_DIGITAL) : `${faixa}\n\n${SECAO_DIGITAL}\n(Esta regra vale sobre qualquer outra sobre lead pequeno acima.)`
 }
-export const filtroDoAgente = (cfg: { filtroLeads?: string; agenteAuto?: { pequenoParceiro?: boolean } }) =>
-  limparAbertura(filtroDoModo(filtroEfetivo(cfg.filtroLeads), cfg.agenteAuto?.pequenoParceiro !== false))
+type CfgFiltro = { filtroLeads?: string; agenteAuto?: { pequenoParceiro?: boolean } }
+/** Filtro como está salvo (com o nome do Felipe na saudação): só para tirar a abertura. */
+export const filtroDoAgenteBruto = (cfg: CfgFiltro) => filtroDoModo(filtroEfetivo(cfg.filtroLeads), cfg.agenteAuto?.pequenoParceiro !== false)
+/** Filtro para o prompt da IA: sem o nome do Felipe (o resto da conversa fica como está). */
+export const filtroDoAgente = (cfg: CfgFiltro) => limparAbertura(filtroDoAgenteBruto(cfg))
 
 // ── Conhecimento que o agente aprende com os seus atendimentos (agenteAprende) ──
 export type Conhecimento = { id: string; tema: string; texto: string; em: string }
@@ -425,7 +463,7 @@ const SO_ABERTURA = /^(ol[aá]|oi+|opa|e a[ií]|bom dia|boa tarde|boa noite|tudo
 export function saudacaoDoFiltro(filtro: string): string | null {
   const m = filtro.match(/PRIMEIRA MENSAGEM[^\n]*\n([^\n]+)/)
   const t = m?.[1]?.trim()
-  return t && !t.startsWith("-") ? limparAbertura(t) : null
+  return t && !t.startsWith("-") ? t : null
 }
 
 export function soAbertura(msgs: { from_me: boolean; corpo: string | null; tipo: string }[]) {

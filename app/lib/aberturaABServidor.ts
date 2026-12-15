@@ -3,7 +3,7 @@
 import { lerConfigLinha } from "./configAtomica"
 import { supabase } from "./supabase"
 import { mudarConfig, gravarCampos } from "./configAtomica"
-import { filtroDoAgente, saudacaoDoFiltro, ehMensagemAutomaticaDoWhatsapp } from "./agenteLeads"
+import { filtroDoAgenteBruto, saudacaoDoFiltro, ehMensagemAutomaticaDoWhatsapp } from "./agenteLeads"
 import { qualidadeDoLead } from "./marketing"
 import { evo } from "./evolution"
 import { seuNumero } from "./agenteAuto"
@@ -17,7 +17,7 @@ async function lerCfg(): Promise<Cfg> {
   return (data?.data ?? {}) as Cfg
 }
 
-export const aberturaA = (cfg: Cfg) => saudacaoDoFiltro(filtroDoAgente(cfg)) ?? ""
+export const aberturaA = (cfg: Cfg) => saudacaoDoFiltro(filtroDoAgenteBruto(cfg)) ?? ""
 
 // Mede desde o início do teste: leads novos (primeira mensagem dele depois do início, sem conversa antes),
 // qual abertura receberam e o que fizeram nas 24 h seguintes. Abertura que não é nenhuma das duas não conta.

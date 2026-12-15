@@ -14,8 +14,8 @@ export type Rotina = {
 export const ROTINAS: Rotina[] = [
   { id: "vigia", nome: "Vigia do sistema", faz: "Fila de quem ficou sem resposta, promessas, e-mails, digital no Financeiro", onde: "servidor", quando: "a cada 5 min", esperadoMin: 5 },
   { id: "followup", nome: "Follow-up do agente", faz: "Retoma quem parou de responder (F1, F2, F3)", onde: "vigia", quando: "a cada 10 min, no horário do agente", esperadoMin: 10, horarioDoAgente: true },
-  { id: "retomada", nome: "Retomada", faz: "Lead que escreveu e ficou sem resposta enquanto você estava na conversa", onde: "vigia", quando: "a cada 3 min, no horário do agente", esperadoMin: 3, horarioDoAgente: true },
-  { id: "esperando", nome: "Ninguém sem resposta", faz: "Quem escreveu há 20+ min recebe resposta (bons negócios primeiro)", onde: "vigia", quando: "a cada 5 min", esperadoMin: 5, horarioDoAgente: true },
+  { id: "retomada", nome: "Retomada", faz: "Lead que escreveu e ficou sem resposta enquanto você estava na conversa", onde: "vigia", quando: "a cada 3 min, 24 h por dia, 7 dias", esperadoMin: 3 },
+  { id: "esperando", nome: "Ninguém sem resposta", faz: "Quem escreveu há 20+ min recebe resposta (bons negócios primeiro)", onde: "vigia", quando: "a cada 5 min, 24 h por dia, 7 dias", esperadoMin: 5 },
   { id: "promessas", nome: "Cobrador de promessas", faz: "Orçamento prometido e não enviado vai para a sua caixa", onde: "vigia", quando: "a cada 5 min", esperadoMin: 5 },
   { id: "resumo", nome: "Resumo no seu WhatsApp", faz: "Caixa de entrada às 8h, 13h e 18h", onde: "vigia", quando: "8h, 13h e 18h (seg a sáb)", esperadoMin: null },
   { id: "reuniao", nome: "Reunião de diretoria", faz: "Os 5 diretores leem a área e o que você ensinou; a ata vai para o seu WhatsApp", onde: "vigia", quando: "8h (seg a sáb)", esperadoMin: null },
