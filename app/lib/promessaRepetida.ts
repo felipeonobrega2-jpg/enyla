@@ -27,7 +27,10 @@ export function jaPrometeuSemPreco(mensagens: Msg[]): boolean {
 // Faixa em que o Digital não orça (201 a 999): fica com o Felipe
 export const foraDoMotorDigital = (q: number | null | undefined) => typeof q === "number" && q >= 201 && q <= 999
 
-export const TEXTO_SEM_PROMESSA = "Esse pedido eu preciso passar para a equipe de orçamentos avaliar com cuidado."
+// Fora da faixa: uma frase curta, primeira pessoa, sem prometer horário nem citar equipe ou o Felipe (texto final passa pelo Felipe)
+export const TEXTO_SEM_PROMESSA = "Esse aqui eu preciso ver com calma pra te passar certinho."
+// Faixa 201-999: oferece as duas opções que existem (Digital até 200, Offset a partir de 1.000)
+export const TEXTO_FAIXA_201_999 = "Pra essa quantidade eu tenho dois caminhos: até 200 unidades no Digital, com o preço na hora quando a cotação fecha, ou a partir de 1.000 unidades no Offset. Qual dos dois faz mais sentido pra você?"
 
 export type DecisaoPromessa = { reescrever: false } | { reescrever: true; resposta: string; nota: string }
 
@@ -36,5 +39,5 @@ export function decidirPromessaRepetida(o: { resposta: string; mensagens: Msg[];
   if (!o.resposta || !prometeVoltar(o.resposta) || TEM_PRECO.test(o.resposta)) return { reescrever: false }
   if (!jaPrometeuSemPreco(o.mensagens)) return { reescrever: false }
   const partes = [typeof o.quantidade === "number" ? `${o.quantidade.toLocaleString("pt-BR")} un` : "", foraDoMotorDigital(o.quantidade) ? "faixa 201-999" : "", o.resumo ?? ""].filter(Boolean)
-  return { reescrever: true, resposta: TEXTO_SEM_PROMESSA, nota: (partes.join(" · ") || "prometeu voltar e não orçou").slice(0, 120) }
+  return { reescrever: true, resposta: foraDoMotorDigital(o.quantidade) ? TEXTO_FAIXA_201_999 : TEXTO_SEM_PROMESSA, nota: (partes.join(" · ") || "prometeu voltar e não orçou").slice(0, 120) }
 }
