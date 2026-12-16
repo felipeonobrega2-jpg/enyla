@@ -10,14 +10,14 @@ const base = { cliente: "Cliente Teste" }
 
 describe("assinatura como Felipe", () => {
   it.each([
-    "Oi! Sou o Felipe, da ENYLA.", "Aqui é o Felipe, tudo bem?", "Eu sou o Felipe e te ajudo.", "Meu nome é Felipe.", "Aqui é o Luiz Felipe, da ENYLA", "Oi, tudo bem? Aqui é o Luiz Felipe, da Jerograf / ENYLA",
+    "Oi! Sou o Felipe, da ENYLA.", "Aqui é o Felipe, tudo bem?", "Eu sou o Felipe e te ajudo.", "Meu nome é Felipe.", 
     "Combinado, te mando amanhã.\n\nFelipe", "Combinado.\nAbraços,\nFelipe", "Fechado! — Felipe",
   ])("segura e cria pendência: %s", t => {
     expect(assinaComoFelipe(t)).toBe(true)
     const b = avaliarTravas({ ...base, texto: t })
     expect(b).toMatchObject({ codigo: "assina_como_felipe", duro: false, pendencia: true })
   })
-  it.each(["O Felipe confirma o prazo amanhã.", "Qual o tamanho da caixa?"])("deixa passar (tom do Felipe segue): %s", t => {
+  it.each(["O Felipe confirma o prazo amanhã.", "Qual o tamanho da caixa?", "Aqui é o Luiz Felipe, da ENYLA", "Oi, tudo bem? Aqui é o Luiz Felipe, da Jerograf / ENYLA 👋 Quantas caixinhas você precisa?"])("deixa passar (tom do Felipe segue): %s", t => {
     expect(avaliarTravas({ ...base, texto: t })).toBeNull()
   })
 })

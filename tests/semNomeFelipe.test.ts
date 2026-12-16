@@ -29,14 +29,22 @@ describe("abertura com o nome do Felipe (ordem de 15/12/2026)", () => {
 })
 
 describe("trava SOU_FELIPE", () => {
-  it("bloqueia 'Aqui é o Luiz Felipe, da ENYLA'", () => {
-    expect(assinaComoFelipe("Oi, tudo bem? Aqui é o Luiz Felipe, da ENYLA")).toBe(true)
+  it("a frase da saudação aprovada não segura, nem na resposta atrasada gerada pela IA (16/12)", () => {
+    expect(assinaComoFelipe("Oi, tudo bem? Aqui é o Luiz Felipe, da ENYLA")).toBe(false)
+    expect(assinaComoFelipe(velhaB)).toBe(false)
+    expect(avaliarTravas({ texto: velhaB })).toBeNull()
+  })
+  it("segue segurando assinatura no fim e 'sou o Felipe' fora da saudação", () => {
+    expect(assinaComoFelipe(`${velhaB}\n\nAbraço,\nFelipe`)).toBe(true)
+    expect(assinaComoFelipe(`${velhaB} - Felipe`)).toBe(true)
+    expect(assinaComoFelipe("Posso te ajudar com o orçamento. Sou o Felipe e já te passo o valor.")).toBe(true)
+    expect(assinaComoFelipe("Oi, tudo bem? Aqui é o Luiz Felipe, da ENYLA. Depois, sou o Felipe e resolvo.")).toBe(true)
+    expect(assinaComoFelipe("Me chama que aqui é o Felipe, da Jerograf, no fim do texto longo longo longo longo longo")).toBe(true)
   })
   it("não vale só na abertura; a trava de contato pessoal segue na abertura", () => {
     expect(assinaComoFelipe(velhaB, { abertura: true })).toBe(false)
-    expect(assinaComoFelipe(velhaB)).toBe(true)
     expect(avaliarTravas({ texto: velhaB, abertura: true })).toBeNull()
-    expect(avaliarTravas({ texto: velhaB })?.codigo).toBe("assina_como_felipe")
+    expect(avaliarTravas({ texto: "Sou o Felipe, me conta o que precisa." })?.codigo).toBe("assina_como_felipe")
     expect(avaliarTravas({ texto: `${velhaB} Me chama no (11) 98888-7777`, abertura: true })?.codigo).toBe("contato_pessoal")
   })
 })
