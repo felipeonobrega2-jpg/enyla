@@ -1,6 +1,6 @@
 // Religar sozinho a instância do WhatsApp (Evolution), chamado pelo Vigia a cada 5 min.
 //  - Estado diferente de "open" há mais de 5 min: restart da instância (nunca logout), no máximo 1 a cada 15 min.
-//  - "Conectado mas mudo": open, mas nenhuma mensagem recebida há 60 min entre 8h e 22h (Brasília): também restart.
+//  - "Conectado mas mudo": open, mas nenhuma mensagem recebida há 60 min entre 7h e 23h (Brasília): também restart.
 //  - Depois de 3 restarts sem voltar (precisa de QR): aviso no celular (ntfy) com o link das Configurações.
 // Interruptor: config.religarWhatsAppAuto.ligado (ausente = ligado). Só mexe na conexão: não envia a cliente.
 import { mudarConfig } from "./configAtomica"
@@ -19,7 +19,11 @@ export type EstadoReligar = {
   ultimoRestartEm?: string
   qrAvisadoEm?: string      // aviso de QR já enviado nesta queda
   mudoRestartEm?: string    // último restart por "conectado mas mudo"
-  registro?: { em: string; motivo: "fora" | "mudo"; ok: boolean; estado: string | null }[]
+  registro?: {
+    em: string; motivo: "fora" | "mudo"; ok: boolean; estado: string | null
+    status?: number; metodo?: string; corpo?: string   // resposta da Evolution ao restart
+    webhook?: { habilitado: boolean; destino: string | null; ok: boolean; reaplicado?: boolean }   // conferido antes do restart por "mudo"
+  }[]
 }
 export type Entrada = {
   agora: number; estado: string | null; foraDesdeConfig?: string   // foraDesdeConfig: quando o webhook marcou a queda
@@ -30,9 +34,9 @@ export type Decisao = { acao: "nada" | "restart" | "avisar_qr"; motivo: "fora" |
 // Hora de Brasília (UTC-3, sem horário de verão)
 const inicioDaJanelaHoje = (agora: number) => {
   const sp = new Date(agora - 3 * 3600_000)
-  return Date.UTC(sp.getUTCFullYear(), sp.getUTCMonth(), sp.getUTCDate(), 8) + 3 * 3600_000
+  return Date.UTC(sp.getUTCFullYear(), sp.getUTCMonth(), sp.getUTCDate(), 7) + 3 * 3600_000
 }
-export const dentroDaJanelaMudo = (agora: number) => { const h = new Date(agora - 3 * 3600_000).getUTCHours(); return h >= 8 && h < 22 }
+export const dentroDaJanelaMudo = (agora: number) => { const h = new Date(agora - 3 * 3600_000).getUTCHours(); return h >= 7 && h < 23 }
 const t = (iso?: string | null) => iso ? new Date(iso).getTime() : NaN
 
 export function decidir(e: Entrada): Decisao {
@@ -40,7 +44,7 @@ export function decidir(e: Entrada): Decisao {
   if (e.estado === null) return { acao: "nada", motivo: null, detalhe: "estado desconhecido (Evolution fora do ar ou sem configuração)", foraDesde: r.foraDesde ?? null }
   if (e.estado === "open") {
     if (!dentroDaJanelaMudo(agora)) return { acao: "nada", motivo: null, detalhe: "open", foraDesde: null }
-    // Silêncio medido desde a última mensagem, o começo da janela de hoje (8h) ou o último restart por mudo
+    // Silêncio medido desde a última mensagem, o começo da janela de hoje (7h) ou o último restart por mudo
     const base = Math.max(t(e.ultimaRecebidaEm) || 0, inicioDaJanelaHoje(agora), t(r.mudoRestartEm) || 0)
     if (agora - base >= MUDO_MIN * MIN) return { acao: "restart", motivo: "mudo", detalhe: "open, sem mensagem recebida há 60+ min", foraDesde: null }
     return { acao: "nada", motivo: null, detalhe: "open", foraDesde: null }
@@ -59,10 +63,29 @@ export function decidir(e: Entrada): Decisao {
   return { acao: "restart", motivo: "fora", detalhe: `${e.estado} há mais de 5 min`, foraDesde }
 }
 
-// Restart da instância (PUT /instance/restart; nunca logout). Mesmas variáveis de ambiente do resto do sistema.
-async function reiniciar() {
+// Restart da instância (nunca logout). Evolution 2.x: POST /instance/restart/{i}; se vier 404/405, tenta PUT (v1).
+export async function reiniciar() {
   const { evo } = await import("./evolution")
-  return evo("/instance/restart/{i}", { method: "PUT" })
+  let metodo = "POST"
+  let res = await evo("/instance/restart/{i}", { method: "POST" })
+  if (res.status === 404 || res.status === 405) { metodo = "PUT"; res = await evo("/instance/restart/{i}", { method: "PUT" }) }
+  return { ...res, metodo }
+}
+
+// Trecho curto da resposta da Evolution para o registro
+const trecho = (corpo: unknown) => corpo == null ? undefined : (typeof corpo === "string" ? corpo : JSON.stringify(corpo)).slice(0, 300)
+
+// Antes do restart por "mudo": o webhook da instância aponta para o sistema? Se não, reaplica com a mesma função das Configurações.
+async function conferirWebhook(): Promise<NonNullable<NonNullable<EstadoReligar["registro"]>[number]["webhook"]> | undefined> {
+  try {
+    const { diagnosticar, configurarWebhook } = await import("./evolution")
+    const dg = await diagnosticar(LINK_SISTEMA)
+    if (dg.webhookOk) return { habilitado: true, destino: dg.webhookDestino, ok: true }
+    const r = await configurarWebhook(LINK_SISTEMA)
+    return { habilitado: false, destino: dg.webhookDestino, ok: false, reaplicado: r.ok }
+  } catch {
+    return undefined
+  }
 }
 
 export async function talvezReligarWhatsApp(cfg: Record<string, unknown>, agora = new Date()): Promise<string> {
@@ -95,10 +118,11 @@ export async function talvezReligarWhatsApp(cfg: Record<string, unknown>, agora 
     return "avisado: precisa de QR"
   }
   // restart
+  const webhook = d.motivo === "mudo" ? await conferirWebhook() : undefined
   const res = await reiniciar()
   await mudarConfig((c: Record<string, unknown>) => {
     const a = (c.religarWhatsApp ?? {}) as EstadoReligar
-    const reg = [{ em, motivo: d.motivo!, ok: res.ok, estado }, ...(a.registro ?? [])].slice(0, 30)
+    const reg = [{ em, motivo: d.motivo!, ok: res.ok, estado, status: res.status, metodo: res.metodo, corpo: trecho(res.corpo), ...(webhook ? { webhook } : {}) }, ...(a.registro ?? [])].slice(0, 30)
     return { religarWhatsApp: d.motivo === "mudo"
       ? { ...a, mudoRestartEm: em, registro: reg }
       : { ...a, foraDesde: d.foraDesde ?? em, tentativas: (a.tentativas ?? 0) + 1, ultimoRestartEm: em, registro: reg } }
