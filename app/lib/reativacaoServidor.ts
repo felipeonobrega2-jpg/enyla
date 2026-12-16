@@ -92,7 +92,7 @@ export async function preparar(jid: string, cfg?: Cfg) {
   const c = (await candidatos(cfg)).find(x => x.jid === jid)
   const a = await atender(jid, { cfg, automatico: true, reativar: { dias: c?.paradoDias ?? 15, motivo: c?.motivo ?? "MQL" } })
   if (!a.ok) return { ok: false as const, erro: a.erro }
-  const trava = travaDaReativacao(a.r, valoresEmReais(filtroEfetivo(cfg.filtroLeads)), valoresEmReais)
+  const trava = a.r.travaAutomatica ?? travaDaReativacao(a.r, valoresEmReais(filtroEfetivo(cfg.filtroLeads)), valoresEmReais)
   return { ok: true as const, texto: a.r.resposta, trava, motivo: a.r.motivo_alerta || a.r.lead.motivo, perfil: a.r.lead.perfil }
 }
 
