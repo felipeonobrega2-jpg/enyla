@@ -12,6 +12,7 @@ import { clienteDaConversa, ligacaoForte, type Vinculos } from "./vinculoWhatsap
 import { nomeChave } from "./negocio"
 import { blocoPagamentoParaIA, type Recebimento } from "./recebimento"
 import { compactarEsquema } from "./esquemaCompacto"
+import { cardFechadoDoCliente } from "./travaCliente"
 import { COLUNAS_KANBAN, COL_PERDIDO, COL_FECHADO, COL_ENTREGUE } from "../types"
 
 export const ESQUEMA = {
@@ -248,7 +249,7 @@ ${REGRA_PRODUTO}` : ""
     ] }],  }
 }
 
-export type CardLido = { numero: string; nomeCliente: string; coluna: number; preco: number | string | null; quantidade: number | string | null; dimensoes: string | null }
+export type CardLido = { numero: string; nomeCliente: string; coluna: number; preco: number | string | null; quantidade: number | string | null; dimensoes: string | null; loteId?: string | null; dataFechamento?: string | null }
 // "Contexto" (cliente ligado, pedidos) e "origem" (contato novo/anúncio) que abrem a mensagem do pedido; "clienteAtivo" volta para o servidor.
 export function contextoDaConversa(p: { conv: { jid: string; nome: string | null; campanha?: string | null } | null; cards: CardLido[]; vinculos?: Vinculos; mensagens: { from_me: boolean }[]; primeiraTs?: string | null; agoraMs?: number }) {
   const { conv, mensagens } = p
@@ -263,6 +264,8 @@ export function contextoDaConversa(p: { conv: { jid: string; nome: string | null
   const doCliente = todosDoCliente.slice(-6)
   // Cliente "seu" é quem tem orçamento em aberto, negociação ou pedido; quem só tem orçamento perdido voltou a ser lead
   const clienteAtivo = todosDoCliente.some(c => c.coluna !== COL_PERDIDO)
+  // Card fechado (data de fechamento ou lote): trava de cliente fechado (travaCliente.ts)
+  const cardFechado = cardFechadoDoCliente(todosDoCliente, COL_PERDIDO)
   // Cliente é quem já comprou (pedido fechado em diante); quem só recebeu orçamento continua lead
   const comprou = todosDoCliente.some(c => c.coluna >= COL_FECHADO && c.coluna <= COL_ENTREGUE)
   const historicoCards = doCliente.length ? " Orçamentos/pedidos: " + doCliente.map(c => `${c.numero} (${c.coluna === 11 ? "negociando" : COLUNAS_KANBAN[c.coluna] ?? "?"}, ${c.quantidade} un, ${c.dimensoes}, R$ ${c.preco})`).join("; ") : ""
@@ -279,5 +282,5 @@ export function contextoDaConversa(p: { conv: { jid: string; nome: string | null
   const origem = novo
     ? `\nContato novo: é a primeira conversa dele com o Felipe${doAnuncio ? " e veio do anúncio" : " (os contatos novos quase sempre vêm do anúncio)"}. É lead: qualquer mensagem vaga ("blz", "oi", "ok", figurinha, áudio curto) é primeiro contato — mande a primeira mensagem do filtro, com pode_enviar_sozinho true.`
     : doAnuncio ? "\nO contato veio do anúncio." : ""
-  return { contexto, origem, clienteAtivo }
+  return { contexto, origem, clienteAtivo, cardFechado }
 }
