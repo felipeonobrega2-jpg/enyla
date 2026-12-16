@@ -17,6 +17,12 @@ describe("agente de leads: o que pode sair sem o Felipe", () => {
     expect(travaDoEnvio({ ...ok, conversaNova: false })).toMatch(/antigo/)
     expect(travaDoEnvio({ ...ok, manualRecente: true })).toMatch(/você está/)
   })
+  it("conversa viva: contato antigo não segura; cliente cadastrado e desconto seguem segurando", () => {
+    const viva = { ...ok, conversaViva: true, conversaNova: false }
+    expect(travaDoEnvio(viva)).toBeNull()
+    expect(travaDoEnvio({ ...viva, clienteCadastrado: true })).toMatch(/cliente/)
+    expect(travaDoEnvio({ ...viva, alerta: "desconto" })).toMatch(/desconto/)
+  })
   it("desconto, reclamação, decisão sua ou a IA em dúvida: segura; pergunta de preço pode", () => {
     expect(travaDoEnvio({ ...ok, alerta: "desconto" })).toMatch(/desconto/)
     expect(travaDoEnvio({ ...ok, alerta: "decisao_sua" })).toMatch(/decisao_sua/)

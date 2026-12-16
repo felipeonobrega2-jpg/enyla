@@ -13,6 +13,13 @@ describe("cota proativa", () => {
   it("responder quem escreveu não tem teto", () => {
     expect("vez" in decidirVez({ agora, envios: envios(100), aquecendo: false, essencial: false, proativo: false, jitterSeg: 0 })).toBe(true)
   })
+  it("resposta (essencial) não é barrada por fila cheia nem aquecimento; só espaça; proativo segue com teto", () => {
+    const cheia = Array.from({ length: 30 }, () => agora + 60_000)   // fila longe no futuro
+    const r = decidirVez({ agora, envios: cheia, aquecendo: true, essencial: true, proativo: false, jitterSeg: 0 })
+    expect("vez" in r).toBe(true)
+    expect("erro" in decidirVez({ agora, envios: cheia, aquecendo: false, essencial: false, proativo: false, jitterSeg: 0 })).toBe(true)
+    expect("erro" in decidirVez({ agora, envios: envios(24), aquecendo: false, essencial: false, proativo: true, jitterSeg: 0 })).toBe(true)
+  })
 })
 
 describe("follow-up confere a cota antes da IA", () => {
