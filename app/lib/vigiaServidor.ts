@@ -1,7 +1,7 @@
 // Vigia do sistema (chamado pelo servidor a cada 5 min): o que faz a operação não parar sem ninguém perceber.
 //  1. Recuperação: quem ficou sem resposta (IA fora, cota cheia) é respondido assim que der, bons negócios primeiro.
 //  2. Rotina: checagem das 13h e fechamento das 18h no seu WhatsApp (a manhã já vai pelo resumo do marketing).
-//  3. WhatsApp: estado real e aviso sem falso positivo no celular (pelo ntfy, já que o WhatsApp pode estar fora).
+//  3. WhatsApp desconectado há 5+ min: aviso no celular (pelo ntfy, já que o WhatsApp está fora).
 import { lerConfigLinha } from "./configAtomica"
 import { supabase } from "./supabase"
 import type { MarcaTentativa } from "./marcaTentativa"
@@ -63,9 +63,24 @@ export async function vigiar(agora = new Date()): Promise<Record<string, unknown
     if (marcou && slot === "8") out.reuniao = await reuniaoDaManha(cfg).catch(e => `erro: ${String(e).slice(0, 140)}`)
   }
 
-  // 3. Estado real do WhatsApp (connectionState + atraso na entrada) e aviso só com queda confirmada (10+ min, 2+ checagens),
-  // QR necessário ou entrada atrasada (aviso próprio, não "desconectado"). Histórico em config.whatsappHistorico.
-  out.whatsapp = await import("./whatsappEstado").then(m => m.verificarSaudeWhatsApp(cfg)).catch(e => `erro: ${String(e).slice(0, 140)}`)
+  // 3. Entrada do WhatsApp: leitura pela última mensagem gravada e pelo atraso, não só pelo rótulo da conexão.
+  //    "Desconectado" só quando a queda é confirmada (mais de 10 min, sem mensagem entrando nem resposta saindo);
+  //    connecting curto não avisa; parada ou atrasada tem aviso próprio, sem pedir QR.
+  const { atualizarEntrada } = await import("./whatsappEntradaServidor")
+  const lei = await atualizarEntrada(cfg).catch(() => null)
+  const con = cfg.whatsappConexao
+  if (lei?.situacao === "caiu" && (!cfg.whatsappForaAvisadoEm || cfg.whatsappForaAvisadoEm < (lei.desde ?? con?.em ?? ""))) {
+    await mudarConfig(() => ({ whatsappForaAvisadoEm: agora.toISOString() }))
+    await notificar("WhatsApp da Enyla desconectado", "Os leads não estão recebendo resposta. Abra Configurações → WhatsApp e leia o QR.", { prioridade: "alta", tags: ["rotating_light"], link: `${LINK_SISTEMA}/?aba=config` }).catch(() => null)
+    out.whatsapp = "avisado"
+  } else if (lei && (lei.situacao === "parada" || lei.situacao === "atrasada")) {
+    const aviso = (cfg as { whatsappEntradaAvisada?: { situacao: string; em: string } }).whatsappEntradaAvisada
+    if (!aviso || aviso.situacao !== lei.situacao || agora.getTime() - new Date(aviso.em).getTime() > 3 * 3600_000) {
+      await mudarConfig(() => ({ whatsappEntradaAvisada: { situacao: lei.situacao, em: agora.toISOString() } }))
+      await notificar(lei.situacao === "parada" ? "Entrada do WhatsApp parada" : "Entrada do WhatsApp atrasada", `${lei.texto}. Não é queda: não precisa ler o QR. O agente espera as mensagens chegarem.`, { prioridade: "alta", tags: ["warning"], link: `${LINK_SISTEMA}/?aba=config` }).catch(() => null)
+      out.whatsapp = `avisado: ${lei.situacao}`
+    }
+  }
   // 3b. Religar sozinho (restart, nunca logout): fora do ar 5+ min ou "conectado mas mudo"; QR depois de 3 tentativas
   out.religarWhatsApp = await import("./whatsappReligar").then(m => m.talvezReligarWhatsApp(cfg)).catch(e => `erro: ${String(e).slice(0, 140)}`)
   // Auditor de dados: conferência completa uma vez por noite (2h às 6h); quando pula, devolve o motivo
