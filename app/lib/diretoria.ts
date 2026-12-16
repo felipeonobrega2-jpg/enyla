@@ -48,7 +48,7 @@ const pior = (ts: Tom[]): Tom => ts.includes("problema") ? "problema" : ts.inclu
 
 export function montarDiretoria(e: {
   hoje?: HojeResumo | null; fin?: FinanceiroAndar | null; kanban: KanbanCard[]
-  agentesTravados: string[]; rotinas?: Rotina[] | null; whatsapp: "conectado" | "desconectado" | null; semCredito: boolean
+  agentesTravados: string[]; rotinas?: Rotina[] | null; whatsapp: "conectado" | "desconectado" | null; entrada?: { situacao: string; texto: string } | null; semCredito: boolean
   cota?: { usados: number; limite: number }
   conhecimento?: Partial<Record<IdDiretor, number>>
   dispensadas?: Set<string>     // chaves de decisão dispensadas com motivo: somem daqui (nada é apagado)
@@ -147,7 +147,7 @@ export function montarDiretoria(e: {
   const cto0: Omit<Diretor, "decisoes"> & { decisoes: Item[] } = {
     id: "cto", cargo: "CTO", area: "Sistema", conhecimento: e.conhecimento?.cto ?? 0,
     placar: [
-      { rotulo: "WhatsApp", valor: e.whatsapp === "desconectado" ? "fora do ar" : e.whatsapp ? "conectado" : "sem sinal", tom: e.whatsapp === "desconectado" ? "problema" : "ok" },
+      { rotulo: "WhatsApp", valor: e.whatsapp === "desconectado" ? "fora do ar" : e.entrada?.situacao === "parada" ? "entrada parada" : e.entrada?.situacao === "atrasada" ? "entrada atrasada" : e.whatsapp ? "conectado" : "sem sinal", tom: e.whatsapp === "desconectado" || e.entrada?.situacao === "parada" || e.entrada?.situacao === "atrasada" ? "problema" : "ok" },
       { rotulo: "Crédito da IA", valor: e.semCredito ? "acabou" : "ok", tom: e.semCredito ? "problema" : "ok" },
       { rotulo: "Rotinas com problema", valor: String(problemas.length), tom: problemas.length ? "problema" : "ok" },
       ...(e.cota ? [{ rotulo: "Envios usados na última hora", valor: `${e.cota.usados} de ${e.cota.limite} permitidos`, tom: (cota >= 1 ? "problema" : cota >= 0.8 ? "atencao" : "ok") as Tom }] : []),

@@ -91,6 +91,7 @@ export type Configuracoes = {
   sinalPct?: number                                        // sinal pedido na aprovação online (%)
   feriados?: import("./lib/diasUteis").ConfigFeriados      // feriados locais nos prazos
   clientesRelacionamento?: ClienteRelacionamento[]         // pagam depois da entrega
+  whatsappEntrada?: import("./lib/entradaWhatsApp").LeituraEntrada  // saúde da entrada (gravado pelo Vigia)
   whatsappConexao?: { estado: string; em: string }            // último estado da conexão do número (gravado pelo servidor)
   geminiConfigurado?: boolean                              // voz dos diretores (a chave fica só no servidor)
   groqConfigurado?: boolean                                // transcrição de áudios (a chave fica só no servidor)

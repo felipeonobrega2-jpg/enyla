@@ -63,13 +63,23 @@ export async function vigiar(agora = new Date()): Promise<Record<string, unknown
     if (marcou && slot === "8") out.reuniao = await reuniaoDaManha(cfg).catch(e => `erro: ${String(e).slice(0, 140)}`)
   }
 
-  // 3. WhatsApp fora há 5+ min: avisa uma vez por queda
+  // 3. Entrada do WhatsApp: leitura pela última mensagem gravada e pelo atraso, não só pelo rótulo da conexão.
+  //    "Desconectado" só quando a queda é confirmada (mais de 10 min, sem mensagem entrando nem resposta saindo);
+  //    connecting curto não avisa; parada ou atrasada tem aviso próprio, sem pedir QR.
+  const { atualizarEntrada } = await import("./whatsappEntradaServidor")
+  const lei = await atualizarEntrada(cfg).catch(() => null)
   const con = cfg.whatsappConexao
-  if (con?.estado && con.estado !== "open" && con.em && agora.getTime() - new Date(con.em).getTime() > 5 * 60_000
-    && (!cfg.whatsappForaAvisadoEm || cfg.whatsappForaAvisadoEm < con.em)) {
+  if (lei?.situacao === "caiu" && (!cfg.whatsappForaAvisadoEm || cfg.whatsappForaAvisadoEm < (lei.desde ?? con?.em ?? ""))) {
     await mudarConfig(() => ({ whatsappForaAvisadoEm: agora.toISOString() }))
     await notificar("WhatsApp da Enyla desconectado", "Os leads não estão recebendo resposta. Abra Configurações → WhatsApp e leia o QR.", { prioridade: "alta", tags: ["rotating_light"], link: `${LINK_SISTEMA}/?aba=config` }).catch(() => null)
     out.whatsapp = "avisado"
+  } else if (lei && (lei.situacao === "parada" || lei.situacao === "atrasada")) {
+    const aviso = (cfg as { whatsappEntradaAvisada?: { situacao: string; em: string } }).whatsappEntradaAvisada
+    if (!aviso || aviso.situacao !== lei.situacao || agora.getTime() - new Date(aviso.em).getTime() > 3 * 3600_000) {
+      await mudarConfig(() => ({ whatsappEntradaAvisada: { situacao: lei.situacao, em: agora.toISOString() } }))
+      await notificar(lei.situacao === "parada" ? "Entrada do WhatsApp parada" : "Entrada do WhatsApp atrasada", `${lei.texto}. Não é queda: não precisa ler o QR. O agente espera as mensagens chegarem.`, { prioridade: "alta", tags: ["warning"], link: `${LINK_SISTEMA}/?aba=config` }).catch(() => null)
+      out.whatsapp = `avisado: ${lei.situacao}`
+    }
   }
   // 3b. Religar sozinho (restart, nunca logout): fora do ar 5+ min ou "conectado mas mudo"; QR depois de 3 tentativas
   out.religarWhatsApp = await import("./whatsappReligar").then(m => m.talvezReligarWhatsApp(cfg)).catch(e => `erro: ${String(e).slice(0, 140)}`)
