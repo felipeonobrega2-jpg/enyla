@@ -28,7 +28,7 @@ export type Entrada = {
 export type Decisao = { acao: "nada" | "restart" | "avisar_qr"; motivo: "fora" | "mudo" | null; detalhe: string; foraDesde: string | null }
 
 // Hora de Brasília (UTC-3, sem horário de verão)
-const inicioDaJanelaHoje = (agora: number) => {
+export const inicioDaJanelaHoje = (agora: number) => {
   const sp = new Date(agora - 3 * 3600_000)
   return Date.UTC(sp.getUTCFullYear(), sp.getUTCMonth(), sp.getUTCDate(), 8) + 3 * 3600_000
 }

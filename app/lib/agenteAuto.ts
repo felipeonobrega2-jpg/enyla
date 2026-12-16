@@ -329,6 +329,9 @@ export async function enviar(c: Conversa, texto: string, lida?: string, opcoes: 
   // Bloqueio duro (Jacauna, Alan/Alanno Nóbrega, Terceiriza): nada sai, por nenhum caminho
   const bloqueado = await contatoBloqueadoAgora({ nome: c.nome, telefone: c.telefone, jid: c.jid })
   if (bloqueado) return { ids, erro: bloqueado }
+  // Conversa incompleta: com a Evolution fora ou muda, mensagens do lead podem não ter entrado ainda. Não envia.
+  const semEntrada = await (await import("./entradaCompleta")).entradaImpedeEnvio().catch(() => null)
+  if (semEntrada) return { ids, erro: semEntrada }
   const vez = await reservarVezDeEnviar(opcoes)
   if ("erro" in vez) return { ids, erro: vez.erro }
   if (vez.esperaMs > 0) await new Promise(res => setTimeout(res, vez.esperaMs))
@@ -351,6 +354,8 @@ export async function enviar(c: Conversa, texto: string, lida?: string, opcoes: 
 // Imagem ou PDF pela URL (arte para aprovar), com legenda; também fica guardada como mensagem do agente
 export async function enviarArquivo(c: Conversa, url: string, mime: string, legenda: string, nome = "arte", opcoes: { essencial?: boolean; proativo?: boolean } = {}): Promise<{ ids: string[]; erro?: string }> {
   const number = c.telefone || c.jid
+  const semEntrada = await (await import("./entradaCompleta")).entradaImpedeEnvio().catch(() => null)
+  if (semEntrada) return { ids: [], erro: semEntrada }
   const vez = await reservarVezDeEnviar(opcoes)
   if ("erro" in vez) return { ids: [], erro: vez.erro }
   if (vez.esperaMs > 0) await new Promise(res => setTimeout(res, vez.esperaMs))

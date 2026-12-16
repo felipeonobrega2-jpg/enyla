@@ -86,6 +86,9 @@ export async function POST(req: NextRequest) {
       const data = body.data as WaMessage
       const novas = new Set<string>()
       await gravarLote([data], { contarNaoLidas: true, novas })
+      // Mensagem atrasada (a Evolution entregou depois): se o agente já respondeu depois do horário dela, marca para revisão
+      if (data?.key?.id && data.key.remoteJid && novas.has(data.key.id) && !data.key.fromMe && !deveIgnorar(data.key.remoteJid))
+        after(() => import("@/app/lib/entradaCompleta").then(m => m.conferirAtrasadas([{ id: data.key.id, jid: data.key.remoteJid!, fromMe: false, ts: new Date((Number(data.messageTimestamp) || Date.now() / 1000) * 1000).toISOString() }])).catch(e => console.error("[atrasadas]", e)))
       // Clique no anúncio (o WhatsApp marca a primeira mensagem): grava a origem na hora, sem esperar a classificação do dia.
       // Só uma dica para o funil e para o agente; nada do payload é usado além disso.
       if (data?.key?.id && novas.has(data.key.id) && !data.key.fromMe && /externalAdReply|conversionSource|"ctwa/i.test(JSON.stringify(data))) {
@@ -125,7 +128,11 @@ export async function POST(req: NextRequest) {
           : []
 
       // Em lote (histórico não conta como "não lida")
-      const processed = await gravarLote(msgs)
+      const novasSet = new Set<string>()
+      const processed = await gravarLote(msgs, { novas: novasSet })
+      const atrasadas = msgs.filter(m => m?.key?.id && m.key.remoteJid && novasSet.has(m.key.id) && !m.key.fromMe && !deveIgnorar(m.key.remoteJid))
+        .map(m => ({ id: m.key.id, jid: m.key.remoteJid, fromMe: false, ts: new Date((Number(m.messageTimestamp) || Date.now() / 1000) * 1000).toISOString() }))
+      if (atrasadas.length) after(() => import("@/app/lib/entradaCompleta").then(m => m.conferirAtrasadas(atrasadas)).catch(e => console.error("[atrasadas]", e)))
       return NextResponse.json({ ok: true, processed })
     }
 
