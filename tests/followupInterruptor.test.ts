@@ -1,5 +1,5 @@
 // Interruptor próprio do Follow-up (followupAuto.ligado): ausente = ligado; false = não pega a rodada nem envia.
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { ehErro } from "@/app/lib/agendador"
 
 const e = vi.hoisted(() => ({ cfg: {} as Record<string, unknown> }))
@@ -29,7 +29,14 @@ describe("talvezFollowUps com followupAuto", () => {
 })
 
 describe("ordenar_funcionario followup", () => {
-  beforeEach(() => { vi.resetModules() })
+  // horarioDeFollowUp() só libera 8h–20h de Brasília: fixa o relógio numa quarta às 10h (13:00 UTC)
+  // para o teste não depender da hora em que o CI roda. Só o Date é falso; timers continuam reais.
+  beforeEach(() => {
+    vi.resetModules()
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-12-16T13:00:00Z"))
+  })
+  afterEach(() => { vi.useRealTimers() })
   async function travas(cfg: Record<string, unknown>, id: string) {
     vi.doMock("@/app/lib/agenteAuto", () => ({ lerCfg: vi.fn(async () => cfg) }))
     vi.doMock("@/app/lib/supabase", () => ({ supabase: { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }) }) } }))
