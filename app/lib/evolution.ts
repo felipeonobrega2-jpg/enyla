@@ -67,6 +67,19 @@ export async function diagnosticar(origem: string): Promise<DiagnosticoEvolution
   }
 }
 
+// Confere o webhook da instância (GET /webhook/find) contra o esperado. Sem token na resposta.
+export async function conferirWebhook(origem: string): Promise<{ lido: boolean; habilitado: boolean; destino: string | null; eventosFaltando: string[]; ok: boolean }> {
+  const wh = await evo<{ enabled?: boolean; url?: string; events?: string[]; webhook?: { enabled?: boolean; url?: string; events?: string[] } }>("/webhook/find/{i}")
+  if (!wh.ok) return { lido: false, habilitado: false, destino: null, eventosFaltando: [], ok: true }   // não leu: não mexe
+  const w = wh.corpo?.webhook ?? wh.corpo
+  let destino: string | null = null
+  try { destino = w?.url ? `${new URL(w.url).host}${new URL(w.url).pathname}` : null } catch { destino = null }
+  const eventosFaltando = EVENTOS_WEBHOOK.filter(e => !(w?.events ?? []).includes(e))
+  const habilitado = !!w?.enabled
+  const ok = habilitado && destino === `${new URL(origem).host}/api/whatsapp/webhook` && !!w?.url?.includes("token=") && eventosFaltando.length === 0
+  return { lido: true, habilitado, destino, eventosFaltando, ok }
+}
+
 // Aponta o webhook da instância para este sistema (mensagens novas e o histórico na conexão).
 // O formato do corpo mudou entre versões do Evolution: tenta o aninhado (v2.2/2.3) e o plano (v2.4).
 export async function configurarWebhook(origem: string) {
