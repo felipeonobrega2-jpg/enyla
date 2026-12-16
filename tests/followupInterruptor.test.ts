@@ -29,8 +29,13 @@ describe("talvezFollowUps com followupAuto", () => {
 })
 
 describe("ordenar_funcionario followup", () => {
-  // O follow-up só sai das 8h às 20h de São Paulo (horarioDeFollowUp): fixa o relógio em quinta, 12h, para o teste não depender da hora do CI/build
-  beforeEach(() => { vi.resetModules(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-11-26T15:00:00Z")) })
+  // horarioDeFollowUp() só libera 8h–20h de Brasília: fixa o relógio numa quarta às 10h (13:00 UTC)
+  // para o teste não depender da hora em que o CI roda. Só o Date é falso; timers continuam reais.
+  beforeEach(() => {
+    vi.resetModules()
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-12-16T13:00:00Z"))
+  })
   afterEach(() => { vi.useRealTimers() })
   async function travas(cfg: Record<string, unknown>, id: string) {
     vi.doMock("@/app/lib/agenteAuto", () => ({ lerCfg: vi.fn(async () => cfg) }))
