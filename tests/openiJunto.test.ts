@@ -50,7 +50,7 @@ describe("Pluggy e Openi juntas", () => {
     expect(est.openiChamada).toBe(1)
     expect(r.novas).toBe(1)
     expect(est.upserts.flat().map(x => x.id)).toEqual(["openi:t1"])
-  })
+  }, 30000) // primeiro teste do arquivo: paga a carga fria dos módulos no CI
 
   it("sem as envs da Openi nada muda", async () => {
     await sincronizar()
