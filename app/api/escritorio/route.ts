@@ -12,7 +12,7 @@ export async function GET() {
   const desde = new Date(Date.now() - 24 * 3_600_000).toISOString()
   const [regs, c] = await Promise.all([
     lerRegistros(600, { desde }),
-    lerCampos(["agenteAuto", "agenteEnviosHora", "agenteSemCreditoEm", "whatsappConexao", "pedidosDigitais", "propostasProntas", "vigiaRodouEm", "vigiaTentou", "respostasPendentes", "fechadasPelaIA", "auditoriaDados", "rotinaEnviada", "conhecimentoAgente"]).then(d => ({ data: { data: d } })),
+    lerCampos(["agenteAuto", "agenteEnviosHora", "agenteSemCreditoEm", "whatsappConexao", "whatsappEntrada", "pedidosDigitais", "propostasProntas", "vigiaRodouEm", "vigiaTentou", "respostasPendentes", "fechadasPelaIA", "auditoriaDados", "rotinaEnviada", "conhecimentoAgente"]).then(d => ({ data: { data: d } })),
   ])
   const cfg = (c.data?.data ?? {}) as CfgEscritorio & { agenteLog?: never[]; agenteAuto?: { ligado?: boolean; horario?: never } }
   const registros = regs ?? (cfg.agenteLog ?? [])

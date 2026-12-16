@@ -2,6 +2,7 @@
 // está travando. Puro: o servidor busca o registro do agente e o AppConfig e monta tudo aqui.
 import type { Conhecimento } from "./agenteLeads"
 import type { Registro } from "./registroAgente"
+import type { LeituraEntrada } from "./entradaWhatsApp"
 
 export type IdMesa = "atendente" | "coletor" | "followup" | "reativacao" | "digital" | "propostas" | "vigia" | "aprendiz" | "auditor"
 export type EstadoMesa = "trabalhando" | "plantao" | "travado" | "descansando"
@@ -15,7 +16,7 @@ export type EventoEscritorio = { em: string; mesa: IdMesa; texto: string; tom?: 
 export type Escritorio = {
   mesas: Mesa[]; feed: EventoEscritorio[]
   cota: { usados: number; limite: number }
-  ligado: boolean; noHorario: boolean; whatsapp: "conectado" | "desconectado" | null; semCredito: boolean
+  ligado: boolean; noHorario: boolean; whatsapp: "conectado" | "desconectado" | null; entrada?: { situacao: string; texto: string } | null; semCredito: boolean
   em: string
 }
 
@@ -28,7 +29,7 @@ type Proposta = { em: string; nome: string | null; quantidade: number; preco: nu
 export type CfgEscritorio = {
   agenteAuto?: { ligado?: boolean } | null
   agenteEnviosHora?: string[]; agenteSemCreditoEm?: string
-  whatsappConexao?: { estado?: string; em?: string }
+  whatsappConexao?: { estado?: string; em?: string }; whatsappEntrada?: LeituraEntrada
   pedidosDigitais?: Pedido[]; propostasProntas?: Proposta[]
   vigiaRodouEm?: string; vigiaTentou?: string[]; respostasPendentes?: { em: string }[]
   fechadasPelaIA?: { jid: string; motivo: string; em: string }[]; rotinaEnviada?: Record<string, string>
@@ -95,7 +96,10 @@ export function montarEscritorio(a: { registros: Registro[]; cfg: CfgEscritorio;
   const usados = (cfg.agenteEnviosHora ?? []).filter(t => agora - new Date(t).getTime() < 3_600_000).length
   const semCredito = !!cfg.agenteSemCreditoEm && agora - new Date(cfg.agenteSemCreditoEm).getTime() < 3 * 3_600_000
   const est = cfg.whatsappConexao?.estado
-  const whatsapp = !est ? null : /open|conectad/i.test(est) ? "conectado" : "desconectado"
+  // "desconectado" só quando a queda é confirmada (precisa de QR); entrada parada ou atrasada aparece à parte
+  const lei = cfg.whatsappEntrada
+  const whatsapp = lei ? (lei.situacao === "caiu" ? "desconectado" : "conectado") : !est ? null : /open|conectad/i.test(est) ? "conectado" : "desconectado"
+  const entrada = lei && lei.situacao !== "ok" ? { situacao: lei.situacao, texto: lei.texto } : null
   const ligado = !!cfg.agenteAuto?.ligado
 
   const mesas: Mesa[] = (Object.keys(NOMES) as IdMesa[]).map(id => {
@@ -111,6 +115,7 @@ export function montarEscritorio(a: { registros: Registro[]; cfg: CfgEscritorio;
     let extra: string | null = null
     if (fala && (!ligado || !a.noHorario)) { estado = "descansando"; agoraTxt = !ligado ? "Agente desligado" : "Fora do horário de atendimento" }
     if (fala && whatsapp === "desconectado") { estado = "travado"; agoraTxt = "WhatsApp desconectado" }
+    else if (fala && (entrada?.situacao === "parada" || entrada?.situacao === "atrasada")) { estado = "travado"; agoraTxt = entrada.situacao === "parada" ? "Entrada do WhatsApp parada" : "Entrada do WhatsApp atrasada" }
     else if (id !== "propostas" && semCredito) { estado = "travado"; agoraTxt = "IA sem crédito" }
     else if (fala && id !== "vigia" && usados >= LIMITE_HORA && a.noHorario && ligado) { estado = "travado"; agoraTxt = `Esperando a cota da hora (${usados}/${LIMITE_HORA})` }
     if (id === "vigia") {
@@ -131,5 +136,5 @@ export function montarEscritorio(a: { registros: Registro[]; cfg: CfgEscritorio;
     return { id, ...NOMES[id], estado, agora: agoraTxt, ultimaEm: ultima?.em ?? (id === "vigia" ? cfg.vigiaRodouEm ?? null : null), hoje: feitos.length, hojeRotulo: rotulo, extra, horas }
   })
 
-  return { mesas, feed: feed.slice(0, 60), cota: { usados, limite: LIMITE_HORA }, ligado, noHorario: a.noHorario, whatsapp, semCredito, em: new Date(agora).toISOString() }
+  return { mesas, feed: feed.slice(0, 60), cota: { usados, limite: LIMITE_HORA }, ligado, noHorario: a.noHorario, whatsapp, entrada, semCredito, em: new Date(agora).toISOString() }
 }
