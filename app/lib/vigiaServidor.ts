@@ -206,6 +206,8 @@ async function recuperarFila(cfg: Cfg, agora: Date, vagas: { n: number }, despac
     if (vez.length >= vagas.n) break
     const ult = await ultimaReal(p.jid)
     if (!ult || ult.from_me) { sair.add(p.msgId); continue }   // já respondida (você ou o agente)
+    // Uma resposta por conversa, com base na conversa completa: várias pendentes do mesmo contato viram uma só
+    if (vez.some(v => v.p.jid === p.jid)) { sair.add(p.msgId); continue }
     sair.add(p.msgId); vez.push({ p, msgId: ult.id })           // a resposta é para a última dele
   }
   // Sai da fila antes de despachar: se falhar, quem falhou devolve (sem corrida com esta gravação)

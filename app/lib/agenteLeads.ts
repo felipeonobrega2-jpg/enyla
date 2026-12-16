@@ -168,7 +168,7 @@ export function travaDoEnvio(c: ContextoEnvio): string | null {
   }
   if (c.conversaViva) {
     if (c.clienteCadastrado) return "cliente cadastrado: fica com você"
-    if (!c.conversaNova) return "contato antigo: fica com você"
+    // contato antigo não segura (ordem do Felipe, 16/12): o agente leva a conversa do início ao fim
     if (c.manualRecente) return "você está nessa conversa agora"
     if (ALERTAS_QUE_SEGURAM.includes(c.alerta)) return `precisa de você (${c.alerta})`
     if (c.enviadasHoje >= c.maxPorDia) return `já respondeu ${c.enviadasHoje}× hoje`
