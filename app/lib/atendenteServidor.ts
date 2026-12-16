@@ -20,10 +20,11 @@ import { ehLeadOffset, faltaParaFichaOffset, temEstrelaPerto, travaOffset } from
 import { PREFIXO_PERTO } from "./perto"
 import { copiouDadosAntigos, type Recebimento } from "./recebimento"
 import { arquivosDoCliente, contextoDaConversa, historicoDaConversa, pedidoAtendente, ESQUEMA, type Bloco } from "./pedidoAtendente"
+import { motivoTravaCliente } from "./travaCliente"
 import { restaurarNulos } from "./esquemaCompacto"
 
 
-export type ResultadoAtendente = Atendimento & { momento?: "agora" | "com_ele" | "sem_pressa" | "nao_atende"; lead: LeadAvaliado; pode_enviar_sozinho: boolean; contraproposta?: { total: number | null; unitario: number | null } | null; uso?: { entrada: number; cache: number; gravouCache: number; saida: number } }
+export type ResultadoAtendente = Atendimento & { momento?: "agora" | "com_ele" | "sem_pressa" | "nao_atende"; lead: LeadAvaliado; pode_enviar_sozinho: boolean; travaAutomatica?: string; contraproposta?: { total: number | null; unitario: number | null } | null; uso?: { entrada: number; cache: number; gravouCache: number; saida: number } }
 
 // Impressão digital curta (djb2) do que a IA leu
 const assinar = (t: string) => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return `${t.length}:${(h >>> 0).toString(36)}` }
@@ -77,7 +78,7 @@ export async function atender(jid: string, opts: { cfg?: Cfg; automatico?: boole
   const [{ data: conv }, { data: msgs }, { data: cards }, { data: primeira }] = await Promise.all([
     supabase.from("whatsapp_conversas").select("jid, nome, campanha, proxima_acao").eq("jid", jid).maybeSingle(),
     supabase.from("whatsapp_mensagens").select("id, from_me, corpo, tipo, ts").eq("jid", jid).order("ts", { ascending: false }).limit(50),
-    supabase.from("KanbanCard").select("numero, nomeCliente, coluna, preco, quantidade, dimensoes, data"),
+    supabase.from("KanbanCard").select("numero, nomeCliente, coluna, preco, quantidade, dimensoes, data, loteId, dataFechamento"),
     supabase.from("whatsapp_mensagens").select("ts").eq("jid", jid).order("ts", { ascending: true }).limit(1).maybeSingle(),
   ])
   const mensagens = (msgs ?? []).reverse()
@@ -89,7 +90,7 @@ export async function atender(jid: string, opts: { cfg?: Cfg; automatico?: boole
     return resumoDoHistorico((antigas ?? []).reverse() as { from_me: boolean; corpo: string | null; ts: string }[])
   })().catch(() => "") : ""
 
-  const { contexto, origem, clienteAtivo } = contextoDaConversa({ conv, cards: cards ?? [], vinculos: cfg.vinculosWhatsapp, mensagens, primeiraTs: primeira?.ts })
+  const { contexto, origem, clienteAtivo, cardFechado } = contextoDaConversa({ conv, cards: cards ?? [], vinculos: cfg.vinculosWhatsapp, mensagens, primeiraTs: primeira?.ts })
 
   // Tudo o que a IA lê (conversa inteira, cliente/pedidos, guia, filtro, o que aprendeu): se qualquer coisa
   // mudar, a resposta guardada não vale mais
@@ -99,6 +100,25 @@ export async function atender(jid: string, opts: { cfg?: Cfg; automatico?: boole
   ]))
   const conversaLida: ConversaLida = { nome: conv?.nome ?? null, clienteCadastrado: clienteAtivo, primeiraEm: primeira?.ts ?? null, mensagens }
   const ultimaId = mensagens[mensagens.length - 1].id
+
+  // Trava de cliente fechado (travaCliente.ts): card com data de fechamento ou lote, ou cliente nível A/B/C. Nenhum caminho
+  // automático (resposta, atrasada, follow-up, retomada) gera mensagem: fica como aviso para o Felipe, sem gastar IA.
+  // "Assumir" é ordem explícita do Felipe e passa; a sugestão manual na tela também (não é automática).
+  if (opts.automatico && !opts.assumir) {
+    let nivel: string | null = null
+    if (!cardFechado && clienteAtivo) nivel = await import("./nivelCliente").then(m => m.nivelDoDestinatario(jid)).then(n => n.nivel).catch(() => null)
+    const motivo = motivoTravaCliente({ cardFechado, nivel })
+    if (motivo) {
+      const { data: ult } = await supabase.from("whatsapp_mensagens").select("id").eq("jid", jid).order("ts", { ascending: false }).limit(1).maybeSingle()
+      const vazio: ResultadoAtendente = {
+        resposta: "", etapa: "outro", alerta: "decisao_sua", motivo_alerta: motivo, sugere_video: false,
+        dados: { itens: [], produto: "", volume_ml: null, caixa_cm: null, frasco_cm: null, quantidade: null, tem_arte: null, referencia: null, acabamento: null, modelos: null, resumo: "" },
+        lead: { perfil: "indefinido", quantidade_total: null, motivo, fornecedor: false },
+        pode_enviar_sozinho: false, travaAutomatica: motivo, ultimaId: (ult?.id as string | undefined) ?? ultimaId,
+      }
+      return { ok: true, r: vazio, conversa: conversaLida }
+    }
+  }
 
   // 1. Já respondida para esta mesma última mensagem (pelo agente ou pela tela): reaproveita, sem pagar de novo
   const outraPergunta = !!opts.followUp || !!opts.reativar   // follow-up e retomada não reaproveitam nem guardam
