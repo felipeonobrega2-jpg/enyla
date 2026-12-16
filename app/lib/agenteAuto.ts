@@ -3,6 +3,7 @@
 // Também organiza o funil: lead bom → MQL (daí em diante é você), lead pequeno → Descartado,
 // sem resposta → F1, F2, F3 e Sem resposta. As etiquetas vão também para o WhatsApp Business, quando existem lá.
 // Tudo fica registrado (Configurações → Agente de leads) com o motivo de ter enviado ou segurado.
+import { atrasadaNaConversaDoFelipe } from "./travaFechado"
 
 import { lerConfigLinha } from "./configAtomica"
 import { cotarItens, montarPedidosDoGrupo, mudouOGrupo, trouxeDadosNovos, pedidosDoGrupo, textoLinkGrupo, registrarNegociacao, totalPedido } from "./digital"
@@ -698,6 +699,17 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
   // em conversa sua (só não entra se você escreveu nos últimos minutos: voceNaConversa, abaixo)
   if (!opts.atrasada && !(c.etiquetas ?? []).includes(ETIQUETAS_AGENTE.digital) && await voceAtende(jid, cfg))
     return registrar({ em: new Date().toISOString(), jid, nome: c.nome, perfil: "indefinido", enviou: false, texto: "", motivo: "conversa sua (você escreveu nas últimas 24 h)" })
+
+  // A resposta atrasada também respeita as 24 h do Felipe (#396; 16/12, 00h40: reabriu a escolha de um pedido fechado):
+  // só entra se o cliente está esperando resposta. Lead do digital e conversa que o Felipe passou ("assuma") seguem.
+  if (opts.atrasada && !(c.etiquetas ?? []).includes(ETIQUETAS_AGENTE.digital) && await voceAtende(jid, cfg)) {
+    const { data: ult } = await supabase.from("whatsapp_mensagens").select("from_me, corpo").eq("id", msgId).maybeSingle()
+    const motivo = atrasadaNaConversaDoFelipe({ voceEscreveu24h: true, ultimaEhNossa: !!ult?.from_me, textoUltimaDoCliente: (ult?.corpo as string | null) ?? null })
+    if (motivo) {
+      await liberarTratada(chaveAtrasada(msgId)).catch(() => null)
+      return registrar({ em: new Date().toISOString(), jid, nome: c.nome, perfil: "indefinido", enviou: false, texto: "", motivo })
+    }
+  }
 
   const log = (cfg.agenteLog ?? []).filter(l => l.jid === jid)
   const manualRecente = await voceNaConversa(jid, log, cfg)

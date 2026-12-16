@@ -20,6 +20,7 @@ import { ehLeadOffset, faltaParaFichaOffset, temEstrelaPerto, travaOffset } from
 import { PREFIXO_PERTO } from "./perto"
 import { copiouDadosAntigos, type Recebimento } from "./recebimento"
 import { arquivosDoCliente, contextoDaConversa, historicoDaConversa, pedidoAtendente, ESQUEMA, type Bloco } from "./pedidoAtendente"
+import { motivoPedidoFechado } from "./travaFechado"
 import { restaurarNulos } from "./esquemaCompacto"
 
 
@@ -77,7 +78,7 @@ export async function atender(jid: string, opts: { cfg?: Cfg; automatico?: boole
   const [{ data: conv }, { data: msgs }, { data: cards }, { data: primeira }] = await Promise.all([
     supabase.from("whatsapp_conversas").select("jid, nome, campanha, proxima_acao").eq("jid", jid).maybeSingle(),
     supabase.from("whatsapp_mensagens").select("id, from_me, corpo, tipo, ts").eq("jid", jid).order("ts", { ascending: false }).limit(50),
-    supabase.from("KanbanCard").select("numero, nomeCliente, coluna, preco, quantidade, dimensoes, data"),
+    supabase.from("KanbanCard").select("numero, nomeCliente, coluna, preco, quantidade, dimensoes, data, dataFechamento, loteNumero"),
     supabase.from("whatsapp_mensagens").select("ts").eq("jid", jid).order("ts", { ascending: true }).limit(1).maybeSingle(),
   ])
   const mensagens = (msgs ?? []).reverse()
@@ -89,7 +90,7 @@ export async function atender(jid: string, opts: { cfg?: Cfg; automatico?: boole
     return resumoDoHistorico((antigas ?? []).reverse() as { from_me: boolean; corpo: string | null; ts: string }[])
   })().catch(() => "") : ""
 
-  const { contexto, origem, clienteAtivo } = contextoDaConversa({ conv, cards: cards ?? [], vinculos: cfg.vinculosWhatsapp, mensagens, primeiraTs: primeira?.ts })
+  const { contexto, origem, clienteAtivo, fechado } = contextoDaConversa({ conv, cards: cards ?? [], vinculos: cfg.vinculosWhatsapp, mensagens, primeiraTs: primeira?.ts })
 
   // Tudo o que a IA lê (conversa inteira, cliente/pedidos, guia, filtro, o que aprendeu): se qualquer coisa
   // mudar, a resposta guardada não vale mais
@@ -100,6 +101,21 @@ export async function atender(jid: string, opts: { cfg?: Cfg; automatico?: boole
   const conversaLida: ConversaLida = { nome: conv?.nome ?? null, clienteCadastrado: clienteAtivo, primeiraEm: primeira?.ts ?? null, mensagens }
   const ultimaId = mensagens[mensagens.length - 1].id
 
+  // Trava de código (#396): pedido fechado ou cliente A/B/C. Nenhum caminho automático (Atendente, atrasada, retomada,
+  // Follow-up, reativação) escreve nada; vira aviso para o Felipe. "Assumir" é ordem dele, então passa.
+  if (opts.automatico && !opts.assumir) {
+    const nv = fechado ? null : await import("./nivelCliente").then(m => m.nivelDoDestinatario(jid)).then(n => n.nivel).catch(() => null)
+    const motivo = motivoPedidoFechado({ cards: fechado ? [{ dataFechamento: "sim" }] : [], nivel: nv })
+    if (motivo) {
+      const r: ResultadoAtendente = {
+        resposta: "", etapa: "outro", alerta: "decisao_sua", motivo_alerta: motivo, sugere_video: false,
+        dados: { itens: [], produto: "", volume_ml: null, caixa_cm: null, frasco_cm: null, quantidade: null, tem_arte: null, referencia: null, acabamento: null, modelos: null, resumo: "" },
+        lead: { perfil: "indefinido", quantidade_total: null, motivo, fornecedor: false },
+        pode_enviar_sozinho: false, ultimaId,
+      }
+      return { ok: true, r, conversa: { ...conversaLida, clienteCadastrado: true } }
+    }
+  }
   // 1. Já respondida para esta mesma última mensagem (pelo agente ou pela tela): reaproveita, sem pagar de novo
   const outraPergunta = !!opts.followUp || !!opts.reativar   // follow-up e retomada não reaproveitam nem guardam
   if (!outraPergunta && !opts.outra && conv?.proxima_acao) {
