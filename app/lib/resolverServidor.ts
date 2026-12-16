@@ -1,6 +1,7 @@
 // "Para resolver agora": o que passou do prazo ou depende de você, num lugar só, por valor.
 // Liga sozinho cada conversa ao orçamento que ela recebeu (mensagem nossa com "ORC-2026-123" ou o link de aprovação),
 // gravando em whatsapp_conversas.kanban_card_id. Só roda no servidor.
+import { avisoWhats } from "./entradaWhatsApp"
 import { lerSegurados } from "./pedidoSeguradoServidor"
 import { estaSegurado } from "./pedidoSegurado"
 import { prazoDoPedido } from "./prazoDigital"
@@ -73,15 +74,15 @@ export function digitalParado(pedidos: PedDig[], agora = Date.now()): ItemResolv
   return out
 }
 
-export async function paraResolver(cfg: { grandesNegocios?: import("./grandesNegocios").GrandeNegocio[]; pedidosDigitais?: PedDig[]; visitasProposta?: Record<string, { vezes: number; ultima: string }>; aprovacoesOnline?: AprovacaoOnline[]; proximosPassos?: Passos; agenteSemCreditoEm?: string; whatsappConexao?: { estado?: string; em?: string } }, agora = Date.now()): Promise<ItemResolver[]> {
+export async function paraResolver(cfg: { grandesNegocios?: import("./grandesNegocios").GrandeNegocio[]; pedidosDigitais?: PedDig[]; visitasProposta?: Record<string, { vezes: number; ultima: string }>; aprovacoesOnline?: AprovacaoOnline[]; proximosPassos?: Passos; agenteSemCreditoEm?: string; whatsappConexao?: { estado?: string; em?: string }; whatsappEntrada?: import("./entradaWhatsApp").LeituraEntrada }, agora = Date.now()): Promise<ItemResolver[]> {
   const itens: ItemResolver[] = []
   const hoje = new Date(agora - 3 * 3600_000).toISOString().slice(0, 10)
 
   // Sistema: o que, se parar, você perde lead sem saber
   if (cfg.agenteSemCreditoEm && agora - new Date(cfg.agenteSemCreditoEm).getTime() < 3 * 3600_000)
     itens.push({ tipo: "sistema", titulo: "IA da Enyla sem crédito", detalhe: "o agente não responde enquanto não recarregar (Anthropic)", valor: null, jid: null, numero: null, desde: cfg.agenteSemCreditoEm, nivel: "perigo" })
-  if (cfg.whatsappConexao?.estado && cfg.whatsappConexao.estado !== "open")
-    itens.push({ tipo: "sistema", titulo: "WhatsApp desconectado", detalhe: "ninguém recebe resposta: leia o QR em Configurações", valor: null, jid: null, numero: null, desde: cfg.whatsappConexao.em ?? null, nivel: "perigo" })
+  const whats = avisoWhats(cfg)
+  if (whats) itens.push({ tipo: "sistema", titulo: whats.titulo, detalhe: whats.detalhe, valor: null, jid: null, numero: null, desde: whats.desde, nivel: "perigo" })
 
   // Propostas offset abertas (até 30 dias) com a conversa ligada: você falou por último há 2+ dias, ou ele abriu a
   // proposta e não respondeu. O próximo passo que você marcou ("esperando", "lembrar") segura até a data.
