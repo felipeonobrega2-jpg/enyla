@@ -1,7 +1,7 @@
 // Vigia do sistema (chamado pelo servidor a cada 5 min): o que faz a operação não parar sem ninguém perceber.
 //  1. Recuperação: quem ficou sem resposta (IA fora, cota cheia) é respondido assim que der, bons negócios primeiro.
 //  2. Rotina: checagem das 13h e fechamento das 18h no seu WhatsApp (a manhã já vai pelo resumo do marketing).
-//  3. WhatsApp desconectado há 5+ min: aviso no celular (pelo ntfy, já que o WhatsApp está fora).
+//  3. WhatsApp: estado real e aviso sem falso positivo no celular (pelo ntfy, já que o WhatsApp pode estar fora).
 import { lerConfigLinha } from "./configAtomica"
 import { supabase } from "./supabase"
 import type { MarcaTentativa } from "./marcaTentativa"
@@ -63,14 +63,9 @@ export async function vigiar(agora = new Date()): Promise<Record<string, unknown
     if (marcou && slot === "8") out.reuniao = await reuniaoDaManha(cfg).catch(e => `erro: ${String(e).slice(0, 140)}`)
   }
 
-  // 3. WhatsApp fora há 5+ min: avisa uma vez por queda
-  const con = cfg.whatsappConexao
-  if (con?.estado && con.estado !== "open" && con.em && agora.getTime() - new Date(con.em).getTime() > 5 * 60_000
-    && (!cfg.whatsappForaAvisadoEm || cfg.whatsappForaAvisadoEm < con.em)) {
-    await mudarConfig(() => ({ whatsappForaAvisadoEm: agora.toISOString() }))
-    await notificar("WhatsApp da Enyla desconectado", "Os leads não estão recebendo resposta. Abra Configurações → WhatsApp e leia o QR.", { prioridade: "alta", tags: ["rotating_light"], link: `${LINK_SISTEMA}/?aba=config` }).catch(() => null)
-    out.whatsapp = "avisado"
-  }
+  // 3. Estado real do WhatsApp (connectionState + atraso na entrada) e aviso só com queda confirmada (10+ min, 2+ checagens),
+  // QR necessário ou entrada atrasada (aviso próprio, não "desconectado"). Histórico em config.whatsappHistorico.
+  out.whatsapp = await import("./whatsappEstado").then(m => m.verificarSaudeWhatsApp(cfg)).catch(e => `erro: ${String(e).slice(0, 140)}`)
   // 3b. Religar sozinho (restart, nunca logout): fora do ar 5+ min ou "conectado mas mudo"; QR depois de 3 tentativas
   out.religarWhatsApp = await import("./whatsappReligar").then(m => m.talvezReligarWhatsApp(cfg)).catch(e => `erro: ${String(e).slice(0, 140)}`)
   // Auditor de dados: conferência completa uma vez por noite (2h às 6h); quando pula, devolve o motivo
