@@ -4,6 +4,7 @@
 // sem resposta → F1, F2, F3 e Sem resposta. As etiquetas vão também para o WhatsApp Business, quando existem lá.
 // Tudo fica registrado (Configurações → Agente de leads) com o motivo de ter enviado ou segurado.
 
+import { clienteEsperaResposta } from "./travaCliente"
 import { lerConfigLinha } from "./configAtomica"
 import { cotarItens, montarPedidosDoGrupo, mudouOGrupo, trouxeDadosNovos, pedidosDoGrupo, textoLinkGrupo, registrarNegociacao, totalPedido } from "./digital"
 import { cotarDigital, montarPedido, pedidoDaConversa, mudouACotacao, textoLinkPedido, valoresDoPedido, PedidoDigital, pedidoPendente, textoLembreteDigital, itensDoLembrete, followUpDigitalBarrado, FOLLOWUP_DIGITAL_LIGADO, lembreteDigitalAgora, ADIOU, prometeLinkSemLink, TEXTO_PEDE_MEDIDA } from "./digital"
@@ -437,6 +438,11 @@ export async function assumirConversa(jid: string) {
   await supabase.from("agente_tratadas").upsert({ id: `assumida|${jid}` }, { onConflict: "id", ignoreDuplicates: true })
 }
 
+async function ultimasMensagens(jid: string) {
+  const { data } = await supabase.from("whatsapp_mensagens").select("from_me, corpo").eq("jid", jid).order("ts", { ascending: false }).limit(15)
+  return ((data ?? []) as { from_me: boolean; corpo: string | null }[]).reverse()
+}
+
 export async function voceAtende(jid: string, cfg: CfgAgente, horas = 24) {
   if (await conversaAssumida(jid)) return false
   const ids = new Set([...(cfg.agenteLog ?? []).flatMap(l => l.ids ?? []), ...(cfg.agenteIds ?? [])])
@@ -707,6 +713,11 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
   const log = (cfg.agenteLog ?? []).filter(l => l.jid === jid)
   const manualRecente = await voceNaConversa(jid, log, cfg)
   if (manualRecente) return
+  // Atrasada em conversa que o Felipe atende (escreveu nas últimas 24 h): só entra se o cliente está mesmo esperando
+  // resposta (pergunta). Fecho, "vou conversar com o sócio", "ok": fica com o Felipe, aviso no registro (16/12, Claudeson)
+  if (opts.atrasada && !(c.etiquetas ?? []).includes(ETIQUETAS_AGENTE.digital) && await voceAtende(jid, cfg)
+    && !clienteEsperaResposta(await ultimasMensagens(jid)))
+    return registrar({ em: new Date().toISOString(), jid, nome: c.nome, perfil: "indefinido", enviou: false, texto: "", motivo: "conversa sua (você escreveu nas últimas 24 h) e o cliente não pediu resposta: fica com você" })
 
   // Atrasada: a IA sabe quanto tempo passou e responde ligada ao resto da conversa (19/11: respostas da recuperação
   // soavam soltas, como se a mensagem tivesse acabado de chegar)
@@ -727,6 +738,11 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
     return registrar({ em: new Date().toISOString(), jid, nome: c.nome, perfil: "indefinido", enviou: false, texto: "", motivo: ehSemCredito(a.erro) ? "IA sem crédito na Anthropic" : `IA falhou: ${a.erro.slice(0, 120)}` })
   }
   const { r, conversa } = a
+  // Cliente fechado (card com fechamento/lote, nível A/B/C): nada sai, nem pela resposta atrasada; fica como aviso
+  if (r.travaAutomatica) {
+    if (opts.atrasada) await liberarTratada(chaveAtrasada(msgId)).catch(() => null)
+    return registrar({ em: new Date().toISOString(), jid, nome: c.nome, perfil: "indefinido", enviou: false, texto: "", motivo: r.travaAutomatica })
+  }
   // Produto que não fazemos (sacola, saco de lixo): resposta curta fixa, em vez de o lead ficar sem resposta.
   // Não vale para bom negócio/MQL (esse é do Felipe), cliente cadastrado, nem se já dissemos isso nesta conversa.
   const foraDoCatalogo = !conversa.clienteCadastrado && !mqlAtual && !ehQualificado(r.lead.perfil)
@@ -1182,6 +1198,7 @@ export async function followUps(cfg: Awaited<ReturnType<typeof lerCfg>>) {
     const a = ia.resultado
     if (!a?.ok) return
     const { r, conversa } = a
+    if (r.travaAutomatica) return registrar({ ...base, perfil: "indefinido", enviou: false, texto: "", motivo: `F${nivel} segurado: ${r.travaAutomatica}`, passo: `F${nivel}` })
     r.resposta = limparEmojis(r.resposta, emojiCtx(conversa.mensagens, cfg))
     const trava = travaDoEnvio({
       ligado: true, resposta: r.resposta, alerta: r.alerta, podeSozinho: r.pode_enviar_sozinho, lead: r.lead,
