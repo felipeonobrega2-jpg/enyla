@@ -15,6 +15,8 @@ export async function registrarConexao(estado: string, motivo: number | null = n
   const atual = cfg.whatsappConexao as { estado?: string; removido?: boolean; aquecerDesde?: string } | undefined
   if (atual?.estado === estado && !(motivo === 401 && !atual?.removido)) return
   const agora = new Date().toISOString()
+  const { anotarHistorico } = await import("./whatsappEstado")
+  await anotarHistorico({ em: agora, de: atual?.estado ?? null, para: estado, origem: "webhook", detalhe: motivo ? `motivo ${motivo}` : undefined })
   if (estado !== "open") {
     await gravarCampos({ whatsappConexao: { estado, em: agora, removido: atual?.removido || motivo === 401 || undefined, motivo: motivo ?? undefined } })
     return

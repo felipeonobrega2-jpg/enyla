@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest"
-import { decidir, linhaMudo, type EstadoReligar } from "@/app/lib/whatsappReligar"
+import { describe, it, expect, vi, afterEach } from "vitest"
+import { decidir, linhaMudo, reiniciar, trecho, type EstadoReligar } from "@/app/lib/whatsappReligar"
 
 // 15/12/2026 12:00 em Brasília = 15:00 UTC
 const base = new Date("2026-12-15T15:00:00Z").getTime()
@@ -40,20 +40,55 @@ describe("religar a instância: conectado mas mudo", () => {
   it("open e mensagem há 30 min: nada", () => {
     expect(e({ ultimaRecebidaEm: min(30) }).acao).toBe("nada")
   })
-  it("open e sem mensagem há 60 min dentro das 8h–22h: restart", () => {
+  it("open e sem mensagem há 60 min a qualquer hora: restart", () => {
     expect(e({ ultimaRecebidaEm: min(61) })).toMatchObject({ acao: "restart", motivo: "mudo" })
   })
   it("não repete o restart por mudo antes de 60 min", () => {
     expect(e({ ultimaRecebidaEm: min(120), religar: { mudoRestartEm: min(20) } }).acao).toBe("nada")
     expect(e({ ultimaRecebidaEm: min(120), religar: { mudoRestartEm: min(61) } }).acao).toBe("restart")
   })
-  it("fora das 8h–22h não dispara", () => {
-    const noite = new Date("2026-12-15T03:00:00Z").getTime()   // 0h em Brasília
-    expect(decidir({ agora: noite, estado: "open", ultimaRecebidaEm: new Date(noite - 5 * 3600_000).toISOString(), religar: {} }).acao).toBe("nada")
+  it("sem janela: de madrugada também reinicia", () => {
+    const noite = new Date("2026-12-15T06:00:00Z").getTime()   // 3h em Brasília
+    expect(decidir({ agora: noite, estado: "open", ultimaRecebidaEm: new Date(noite - 5 * 3600_000).toISOString(), religar: {} })).toMatchObject({ acao: "restart", motivo: "mudo" })
   })
-  it("às 8h30 a madrugada quieta não conta como silêncio", () => {
-    const manha = new Date("2026-12-15T11:30:00Z").getTime()   // 8h30
-    expect(decidir({ agora: manha, estado: "open", ultimaRecebidaEm: new Date(manha - 10 * 3600_000).toISOString(), religar: {} }).acao).toBe("nada")
+  it("teto de 6 restarts por mudo em 24 h (os mais velhos não contam)", () => {
+    const reg = (n: number, idade: number) => Array.from({ length: n }, (_, i) => ({ em: min(idade + i), motivo: "mudo" as const, ok: false, estado: "open" }))
+    expect(e({ ultimaRecebidaEm: min(600), religar: { mudoRestartEm: min(61), registro: reg(6, 61) } }).acao).toBe("nada")
+    expect(e({ ultimaRecebidaEm: min(600), religar: { mudoRestartEm: min(61), registro: [...reg(5, 61), ...reg(3, 24 * 60 + 5)] } }).acao).toBe("restart")
+  })
+})
+
+describe("restart: POST com reserva PUT", () => {
+  const chamadas: string[] = []
+  const simular = (respostas: number[]) => {
+    chamadas.length = 0
+    vi.stubEnv("EVOLUTION_API_URL", "http://evo.test"); vi.stubEnv("EVOLUTION_API_KEY", "k"); vi.stubEnv("EVOLUTION_INSTANCE", "enyla")
+    vi.stubGlobal("fetch", async (_u: string, init: RequestInit) => {
+      chamadas.push(init.method ?? "GET")
+      const status = respostas[chamadas.length - 1] ?? 200
+      return new Response(JSON.stringify({ n: chamadas.length }), { status })
+    })
+  }
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
+  it("usa POST e não tenta PUT quando dá certo", async () => {
+    simular([201])
+    expect(await reiniciar()).toMatchObject({ ok: true, status: 201, metodo: "POST" })
+    expect(chamadas).toEqual(["POST"])
+  })
+  it("404 e 405 caem no PUT", async () => {
+    for (const s of [404, 405]) {
+      simular([s, 200])
+      expect(await reiniciar()).toMatchObject({ ok: true, status: 200, metodo: "PUT" })
+      expect(chamadas).toEqual(["POST", "PUT"])
+    }
+  })
+  it("500 não tenta PUT e grava o status e a resposta", async () => {
+    simular([500])
+    expect(await reiniciar()).toMatchObject({ ok: false, status: 500, metodo: "POST", resposta: expect.stringContaining("n") })
+    expect(chamadas).toEqual(["POST"])
+  })
+  it("mascara o token na resposta", () => {
+    expect(trecho({ url: "https://x/api?token=segredo&a=1" })).not.toContain("segredo")
   })
 })
 

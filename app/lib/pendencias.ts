@@ -7,6 +7,7 @@ import { Configuracoes } from "../config"
 import { Pedido, producao, recebiveis, pedidoEntregue, isTerceirizado, parseData, diasAte, nomeChave } from "./negocio"
 import { normalizarProducao } from "./producao"
 import { ritmoDosClientes, hojeDeLembrar, textoRitmo } from "./ritmo"
+import { avisoWhats } from "./entradaWhatsApp"
 
 export type TipoPendencia =
   | "aprovado" | "atrasado" | "fornecedor" | "cobrancaVencida" | "semCobranca"
@@ -136,11 +137,11 @@ export function pendencias(args: {
     : null
 
   // WhatsApp: número desconectado = mensagens deixam de chegar ao sistema
-  const whats = config.whatsappConexao && config.whatsappConexao.estado !== "open" ? config.whatsappConexao : null
+  const whats = avisoWhats(config)
 
   return [
-    ...(whats ? [{ id: "whatsapp", tipo: "whatsapp" as const, tom: "perigo" as const, titulo: "WhatsApp desconectado",
-      sub: `desde ${dataCurta(whats.em)} (${whats.estado}) · as mensagens não estão chegando ao sistema; reconecte pela tela do WhatsApp` }] : []),
+    ...(whats ? [{ id: "whatsapp", tipo: "whatsapp" as const, tom: "perigo" as const, titulo: whats.titulo,
+      sub: `${whats.desde ? `desde ${dataCurta(whats.desde)} · ` : ""}${whats.detalhe}` }] : []),
     ...(meta ? [{ id: "meta", tipo: "meta" as const, tom: meta.tom, titulo: "Anúncios da Meta desconectados", sub: meta.sub }] : []),
     ...aprovados.map(a => ({
       id: `apr-${a.numero}`, tipo: "aprovado" as const, tom: "sucesso" as const, aprovacao: a,
