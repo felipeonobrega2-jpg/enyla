@@ -238,7 +238,10 @@ async function medirEstiloFelipe() {
 }
 
 // O que você ensinou direto (pediu ao Claude): entra uma vez, pela versão
-const ENSINADO: { v: number; item: Conhecimento }[] = [
+export const ENSINADO: { v: number; item: Conhecimento }[] = [
+  // v21 (16/12, Douglas 559981834164: perguntou "Quanto fica 500 unidades ?" e o agente voltou a perguntar a quantidade; mesmo id, o texto antigo é substituído)
+  { v: 21, item: { id: "felipe-nao-repetir-pergunta", tema: "venda", em: "2026-12-16T06:50:00.000Z",
+    texto: "Nunca repito uma frase que eu já mandei na conversa. Se o cliente já disse a quantidade em qualquer mensagem da conversa (inclusive numa pergunta de preço, como \"Quanto fica 500 unidades?\"), nunca pergunto a quantidade de novo: respondo o que ele perguntou, inclusive quando ele pergunta o preço, usando só as regras de faixa e de preço que já existem (não invento valor; se a quantidade não cabe numa faixa, digo que vou ver e já retorno). Só quando o cliente ainda não disse a quantidade em nenhuma mensagem e respondeu outra coisa, primeiro respondo o que ele perguntou e depois volto na quantidade com outras palavras e de um jeito mais leve, de preferência dando uma referência que ajude ele a responder (ex.: \"Pra eu te passar o valor, seria mais umas 500, mil, ou mais que isso?\"). Pedido de desculpa pela demora, uma vez só na conversa." } },
   // v17 (19/11, conversa da caixa Landerlan: a mesma pergunta saiu duas vezes com as mesmas palavras)
   { v: 17, item: { id: "felipe-nao-repetir-pergunta", tema: "venda", em: "2026-11-19T22:45:00.000Z",
     texto: "Nunca repito uma frase que eu já mandei na conversa. Se perguntei a quantidade e o cliente respondeu outra coisa, primeiro respondo o que ele perguntou e depois volto na quantidade com outras palavras e de um jeito mais leve, de preferência dando uma referência que ajude ele a responder (ex.: \"Pra eu te passar o valor, seria mais umas 500, mil, ou mais que isso?\"). Pedido de desculpa pela demora, uma vez só na conversa." } },
