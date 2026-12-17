@@ -1,36 +1,19 @@
 // Não responder com a conversa incompleta (issue #396, PR 4).
-//  1) Trava de entrada: antes de qualquer envio automático, a Evolution tem de estar "open" e a entrada não pode estar
-//     entregando com atraso: mensagens de lead gravadas há pouco (criado_em) com ts bem antes (atraso = criado_em − ts).
-//     NÃO usa ultima_recebida_at (guarda o ts da mensagem, não a hora da gravação) nem "mudo": open com último ts antigo envia.
+//  1) Trava de entrada: antes de qualquer envio automático, a Evolution tem de estar "open". Não há bloqueio por atraso
+//     da entrada (ordem do Felipe de 16/12: nunca parar de responder); o atraso só gera a revisão do item 2.
 //  2) Mensagem atrasada: chegou ao sistema bem depois do horário dela (ts) e o agente já respondeu depois desse ts.
 //     A conversa vai para revisão e o Felipe é avisado. Nunca manda correção ao lead.
 // As regras são funções puras (testadas); o resto só lê e avisa. Não envia nada a cliente.
 const MIN = 60_000
 export const ATRASO_MIN = 10   // mensagem gravada 10+ min depois do ts dela conta como atrasada
-export const JANELA_GRAVACAO_MIN = 15   // só olha mensagens gravadas nos últimos 15 min
 export const MAX_REVISOES = 50
 export const IDADE_MAX_H = 48   // histórico mais velho que isso (sincronização em lote) não vira revisão
 
-export type Gravada = { ts: string; criado_em: string }
-export type EntradaEnvio = { agora: number; estado: string | null; recentes?: Gravada[] }
+export type EntradaEnvio = { agora: number; estado: string | null }
 export type VeredictoEnvio = { pode: true } | { pode: false; motivo: string }
-
-// Maior atraso (min) entre ts e criado_em nas mensagens gravadas na janela. Histórico antigo (ts de mais de 6 h) é
-// sincronização em lote, não atraso da entrada.
-export function atrasoDaEntrada(agora: number, recentes: Gravada[] = []): number {
-  let max = 0
-  for (const m of recentes) {
-    const g = new Date(m.criado_em).getTime(), t = new Date(m.ts).getTime()
-    if (isNaN(g) || isNaN(t) || agora - g > JANELA_GRAVACAO_MIN * MIN || t < agora - 6 * 3600_000) continue
-    max = Math.max(max, (g - t) / MIN)
-  }
-  return max
-}
 
 export function podeEnviarPelaEntrada(e: EntradaEnvio): VeredictoEnvio {
   if (e.estado !== "open") return { pode: false, motivo: `WhatsApp ${e.estado ?? "sem resposta"}: nada sai até a entrada voltar` }
-  const atraso = atrasoDaEntrada(e.agora, e.recentes)
-  if (atraso >= ATRASO_MIN) return { pode: false, motivo: `WhatsApp entregando mensagens com ${Math.round(atraso)} min de atraso: nada sai até a entrada alcançar` }
   return { pode: true }
 }
 
@@ -58,16 +41,9 @@ let cache: { em: number; v: VeredictoEnvio } | null = null
 export async function entradaImpedeEnvio(agora = Date.now()): Promise<string | null> {
   if (cache && agora - cache.em < 60_000) return cache.v.pode ? null : cache.v.motivo
   const { evo } = await import("./evolution")
-  const { supabase } = await import("./supabase")
   const st = await evo<{ instance?: { state?: string } }>("/instance/connectionState/{i}")
   const estado = st.ok ? st.corpo?.instance?.state ?? null : null
-  let recentes: Gravada[] = []
-  if (estado === "open") {
-    const { data } = await supabase.from("whatsapp_mensagens").select("ts, criado_em").eq("from_me", false).not("jid", "like", "%@g.us")
-      .gte("criado_em", new Date(agora - JANELA_GRAVACAO_MIN * MIN).toISOString()).order("criado_em", { ascending: false }).limit(30)
-    recentes = (data ?? []) as Gravada[]
-  }
-  const v = podeEnviarPelaEntrada({ agora, estado, recentes })
+  const v = podeEnviarPelaEntrada({ agora, estado })
   cache = { em: agora, v }
   return v.pode ? null : v.motivo
 }

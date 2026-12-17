@@ -5,8 +5,6 @@ import { podeEnviarPelaEntrada, atrasadasComResposta } from "@/app/lib/entradaCo
 const br = (dia: string, hora: string) => new Date(`2026-12-${dia}T${hora}:00-03:00`).toISOString()
 const ms = (dia: string, hora: string) => new Date(br(dia, hora)).getTime()
 
-const g = (ts: string, criado: string) => ({ ts: br("16", ts), criado_em: br("16", criado) })
-
 describe("trava de entrada antes de enviar", () => {
   it("instância fora do ar não envia", () => {
     expect(podeEnviarPelaEntrada({ agora: ms("16", "00:40"), estado: "close" })).toMatchObject({ pode: false })
@@ -14,20 +12,9 @@ describe("trava de entrada antes de enviar", () => {
   it("estado desconhecido (Evolution sem resposta) não envia", () => {
     expect(podeEnviarPelaEntrada({ agora: ms("15", "19:04"), estado: null })).toMatchObject({ pode: false })
   })
-  it("open com último ts antigo (ontem 17h28), mas nada gravado há pouco: envia (não usa ultima_recebida_at)", () => {
-    expect(podeEnviarPelaEntrada({ agora: ms("16", "09:00"), estado: "open", recentes: [] }).pode).toBe(true)
-  })
-  it("open, gravando em tempo real: envia", () => {
-    expect(podeEnviarPelaEntrada({ agora: ms("16", "09:00"), estado: "open", recentes: [g("08:59", "08:59")] }).pode).toBe(true)
-  })
-  it("open, mas as mensagens gravadas agora têm ts de 3 h atrás (entrada atrasada): não envia", () => {
-    expect(podeEnviarPelaEntrada({ agora: ms("16", "09:00"), estado: "open", recentes: [g("06:00", "08:58")] })).toMatchObject({ pode: false })
-  })
-  it("atraso já gravado há mais de 15 min não trava mais", () => {
-    expect(podeEnviarPelaEntrada({ agora: ms("16", "09:30"), estado: "open", recentes: [g("06:00", "08:58")] }).pode).toBe(true)
-  })
-  it("histórico antigo sincronizado em lote (ts de ontem) não conta como atraso", () => {
-    expect(podeEnviarPelaEntrada({ agora: ms("16", "09:00"), estado: "open", recentes: [{ ts: br("15", "17:28"), criado_em: br("16", "08:58") }] }).pode).toBe(true)
+  it("open envia, mesmo com mensagens atrasadas chegando (ts de 3 h atrás, gravadas agora)", () => {
+    // o tipo nem aceita mais `recentes`: atraso da entrada não bloqueia envio
+    expect(podeEnviarPelaEntrada({ agora: ms("16", "09:00"), estado: "open" }).pode).toBe(true)
   })
 })
 
