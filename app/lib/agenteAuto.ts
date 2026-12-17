@@ -702,7 +702,9 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
       if (!opts.atrasada && !conversaViva(auto)) return   // (conversa viva: o agente segue conduzindo, sem preço) esperando há 20+ min: o agente responde (sem preço) e a proposta segue com você
     } else coletandoMql = falta
   }
-  if (!conversaNova && !opts.atrasada) return
+  // Contato antigo não segura mais (ordem do Felipe, 16/12): o agente leva a conversa. Cliente cadastrado, fornecedor e
+  // não-lead seguem barrados mais adiante. Desfazer: agenteAuto.conversaViva = false
+  if (!conversaNova && !opts.atrasada && !conversaViva(auto)) return
   // Você escreveu nesta conversa nas últimas 24 h (celular ou tela do sistema): a conversa é sua, o agente não entra.
   // Lead do digital é a exceção: esse é todo do agente.
   // Atrasada (o cliente esperou 20+ min e ninguém respondeu): ninguém fica sem resposta, o agente responde mesmo
@@ -952,7 +954,8 @@ export async function responderSozinho(msgId: string, opts: { atrasada?: boolean
 
   // Instagram na mesma mensagem da primeira resposta (um envio só: metade da cota e menos cara de robô)
   const quente = leadQuente({ etiquetas: c.etiquetas, status_lead: c.status_lead, perfil: r.lead.perfil, jid, pedidosDigitais: cfg.pedidosDigitais, propostas: (cfg as { propostasProntas?: { jid: string; status: string; em: string; enviadaEm?: string }[] }).propostasProntas })
-  const env = await enviar(c, querVitrine ? `${r.resposta.trim()}\n\n${vitrine}` : r.resposta, msgId, { essencial: quente })
+  // Responder quem escreveu nunca é barrado por fila cheia nem por teto por hora (ordem do Felipe, 16/12): só o espaçamento
+  const env = await enviar(c, querVitrine ? `${r.resposta.trim()}\n\n${vitrine}` : r.resposta, msgId, { essencial: true })
   if (opts.atrasada && !env.ids.length) await voltarParaFila(jid, msgId).catch(() => null)
   await pequeno(env.ids.length > 0)
   // Orçamento digital enviado: o pedido fica esperando o sinal (o anterior desta conversa, se havia, é trocado)
@@ -1255,7 +1258,7 @@ export async function assumirEContinuar(jid: string): Promise<{ ok: boolean; tex
   const texto = a.r.resposta?.trim()
   if (!texto) return { ok: true, motivo: "a IA achou que não há o que mandar agora" }
   const quente = leadQuente({ etiquetas: c.etiquetas, status_lead: c.status_lead, perfil: a.r.lead.perfil, jid, pedidosDigitais: cfg.pedidosDigitais })
-  const env = await enviar(c, limparEmojis(texto, emojiCtx(a.conversa.mensagens, cfg)), undefined, { essencial: quente })
+  const env = await enviar(c, limparEmojis(texto, emojiCtx(a.conversa.mensagens, cfg)), undefined, { essencial: true })
   await registrar({ em: new Date().toISOString(), jid, nome: c.nome, perfil: a.r.lead.perfil, texto, enviou: env.ids.length > 0, ids: env.ids, motivo: env.erro ?? "assumiu a conversa do Felipe" })
   return { ok: env.ids.length > 0, texto, motivo: env.erro }
 }

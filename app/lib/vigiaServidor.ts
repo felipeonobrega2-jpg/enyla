@@ -206,6 +206,8 @@ async function recuperarFila(cfg: Cfg, agora: Date, vagas: { n: number }, despac
     if (vez.length >= vagas.n) break
     const ult = await ultimaReal(p.jid)
     if (!ult || ult.from_me) { sair.add(p.msgId); continue }   // já respondida (você ou o agente)
+    // Uma resposta por conversa, com base na conversa completa: várias pendentes do mesmo contato viram uma só
+    if (vez.some(v => v.p.jid === p.jid)) { sair.add(p.msgId); continue }
     sair.add(p.msgId); vez.push({ p, msgId: ult.id })           // a resposta é para a última dele
   }
   // Sai da fila antes de despachar: se falhar, quem falhou devolve (sem corrida com esta gravação)
@@ -270,11 +272,20 @@ async function cuidarDeQuemEspera(cfg: Cfg & { vigiaTentou?: string[]; esperaAvi
   const { dentroDoHorarioDeLead } = await import("./agenteLeads")
   if (!dentroDoHorarioDeLead(cfg.agenteAuto as never)) return "fora do horário"
   const { quemEspera, tempoEspera, paraOFelipe } = await import("./esperando")
-  const { data } = await supabase.from("whatsapp_conversas").select("jid, nome, etiquetas, status_lead, ultima_msg, ultima_recebida_at, ultima_enviada_at, proxima_acao, fechada_em")
-    .not("jid", "like", "%@g.us").gte("ultima_recebida_at", new Date(agora.getTime() - 7 * 86_400_000).toISOString()).limit(1000)
+  const desde = new Date(agora.getTime() - 7 * 86_400_000).toISOString()
+  const COLS = "jid, nome, etiquetas, status_lead, ultima_msg, ultima_recebida_at, ultima_enviada_at, proxima_acao, fechada_em"
+  // Mais recentes primeiro: com o limite, quem some é o mais velho, não um lead novo (caso ...0427, 16/12)
+  const { data } = await supabase.from("whatsapp_conversas").select(COLS)
+    .not("jid", "like", "%@g.us").gte("ultima_recebida_at", desde).order("ultima_recebida_at", { ascending: false }).limit(1000)
+  // Conversa sem ultima_recebida_at (nunca entrou nessa consulta): a última atividade vale como "recebida"; a conferência
+  // de quem escreveu por último (ultimaReal, abaixo) impede responder o que já é nosso
+  const { completarRecebida, juntarEspera, msgsParaRetentar } = await import("./recuperarSemFila")
+  const { data: semData } = await supabase.from("whatsapp_conversas").select(`${COLS}, ultima_at`)
+    .not("jid", "like", "%@g.us").is("ultima_recebida_at", null).gte("ultima_at", desde).order("ultima_at", { ascending: false }).limit(200)
+  const extra = completarRecebida((semData ?? []) as never, agora.getTime())
   // O "já te respondo" automático não é resposta: a conversa segue esperando (com o peso dela)
   const { ehSeguraSemIA } = await import("./agenteLeads")
-  const convs = (data ?? []).map(c => ehSeguraSemIA(c.ultima_msg as string | null) ? { ...c, ultima_enviada_at: null, ultima_msg: "" } : c)
+  const convs = juntarEspera((data ?? []) as never, extra).map(c => ehSeguraSemIA(c.ultima_msg as string | null) ? { ...c, ultima_enviada_at: null, ultima_msg: "" } : c)
   // Lead quente primeiro (bom negócio, digital com pedido), depois quem espera há mais tempo
   const lista = quemEspera(convs as never, agora.getTime()).sort((a, b) => (b.peso ?? 0) - (a.peso ?? 0) || b.minutos - a.minutos)
   if (!lista.length) return "ninguém"
@@ -284,6 +295,12 @@ async function cuidarDeQuemEspera(cfg: Cfg & { vigiaTentou?: string[]; esperaAvi
   // A marca vale 6 h; marca antiga (só o id, sem data) conta como vencida e ganha uma nova tentativa
   const { idsJaTentados, comNovasMarcas } = await import("./marcaTentativa")
   const tentou = idsJaTentados((cfg as { vigiaTentouV3?: MarcaTentativa[] }).vigiaTentouV3, agora.getTime())
+  // Seguradas só pela trava da saudação com o nome (corrigida em 16/12): uma nova tentativa por mensagem, mesmo com a marca de 6 h
+  const retentar = await msgsParaRetentar(
+    ((await (await import("./registroAgente")).lerRegistros(300, { desde: new Date(agora.getTime() - 36 * 3_600_000).toISOString() }).catch(() => null)) ?? []) as never,
+    new Map(await Promise.all(lista.slice(0, 60).map(async e => [e.jid, (await ultimaReal(e.jid))?.id ?? ""] as const))),
+    (cfg as { assinaFelipeRetentadas?: string[] }).assinaFelipeRetentadas ?? [], agora.getTime())
+  const retentadas: string[] = []
   const novasTentativas: string[] = []
   const motivos: { jid: string; motivo: string }[] = []
   const respondidas = despachadas
@@ -294,12 +311,14 @@ async function cuidarDeQuemEspera(cfg: Cfg & { vigiaTentou?: string[]; esperaAvi
     const ult = await ultimaReal(e.jid)
     if (!ult) { motivos.push({ jid: e.jid, motivo: "sem ult" }); continue }
     if (ult.from_me) { motivos.push({ jid: e.jid, motivo: "from_me" }); continue }
-    if (tentou.has(ult.id)) { motivos.push({ jid: e.jid, motivo: "já tentada" }); continue }
+    const retenta = retentar.has(ult.id)
+    if (tentou.has(ult.id) && !retenta) { motivos.push({ jid: e.jid, motivo: "já tentada" }); continue }
     const r = await despachar(ult.id, ordem)
-    if (r.ok) { novasTentativas.push(ult.id); despachadas.add(e.jid); vagas.n--; ordem++ }
+    if (r.ok) { if (retenta) retentadas.push(ult.id); novasTentativas.push(ult.id); despachadas.add(e.jid); vagas.n--; ordem++ }
     else motivos.push({ jid: e.jid, motivo: `despachar falhou (HTTP ${r.status}${r.erro ? ` ${r.erro}` : ""})` })   // não conta como tentada: tenta de novo na próxima rodada
   }
   const motivosPulo = motivos.slice(0, 20)
+  if (retentadas.length) await mudarConfig((d: typeof cfg & { assinaFelipeRetentadas?: string[] }) => ({ assinaFelipeRetentadas: [...retentadas, ...(d.assinaFelipeRetentadas ?? [])].slice(0, 300) })).catch(() => null)
   if (novasTentativas.length) await mudarConfig((d: typeof cfg & { vigiaTentouV3?: MarcaTentativa[] }) => ({ vigiaTentouV3: comNovasMarcas(d.vigiaTentouV3, novasTentativas, agora.getTime()) }))
   // O resto é seu: aviso no WhatsApp (no máximo uma mensagem a cada 30 min; cada conversa a cada 3 h)
   const avisadas = cfg.esperaAvisada ?? {}
