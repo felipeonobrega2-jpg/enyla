@@ -69,7 +69,7 @@ const TELEFONE = /(?<!\d)(?:\+?55[\s.-]?)?\(?\d{2}\)?[\s.-]?9?\d{4}[\s.-]?\d{4}(
 
 // Frase de apresentação da saudação aprovada ("Aqui é o Luiz Felipe, da Jerograf / ENYLA"), só no começo do texto.
 // Ordem do Felipe (15/12/2026): o nome fica na saudação. Vale também quando a IA gera a saudação (resposta atrasada).
-const APRESENTACAO_APROVADA = /^\s*(?:(?:oi|ol[áa]|e\s+a[ií]|bom\s+dia|boa\s+tarde|boa\s+noite)\b[^.!?\n]{0,25}[.!?,]?\s*)?\baqui\s+(?:[ée]|e)\s+(?:o\s+)?(?:luiz\s+)?felipe\s*,?\s*(?:d[aeo]\s+)?(?:jerograf|enyla)(?:\s*\/\s*(?:jerograf|enyla))?/i
+const APRESENTACAO_APROVADA = /^\s*(?:(?:oi|ol[áa]|e\s+a[ií]|bom\s+dia|boa\s+tarde|boa\s+noite)\b[^.!?\n]{0,25}[.!?,]?\s*(?:(?:desculp[ae]|perd[aã]o)[^.!?\n]{0,60}[.!?]+\s*)?)?\baqui\s+(?:[ée]|e)\s+(?:o\s+)?(?:luiz\s+)?felipe\s*,?\s*(?:d[aeo]\s+)?(?:jerograf|enyla)(?:\s*\/\s*(?:jerograf|enyla))?/i
 export function assinaComoFelipe(texto: string, o: { abertura?: boolean } = {}): boolean {
   // Abertura (primeira mensagem sem IA): o Felipe mandou manter o nome (15/12/2026); fora dela a trava vale
   // (menos a frase de apresentação da saudação aprovada, que não segura nem quando a IA a escreve)
