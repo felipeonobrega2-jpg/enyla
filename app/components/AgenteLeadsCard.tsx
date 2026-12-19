@@ -92,13 +92,18 @@ export default function AgenteLeadsCard({ filtro, onFiltro }: { filtro?: string;
 
   async function etiquetasParaWhatsapp() {
     setWa({ rodando: true, feitas: 0, total: 0 })
-    let feitas = 0
-    for (let p = 0; p < 50; p++) {
-      const d = await fetch("/api/whatsapp/agente", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etiquetasWhatsapp: p }) }).then(r => r.json()).catch(() => null)
-      if (!d || d.erro) return setWa({ rodando: false, feitas, total: d?.total ?? 0, msg: d?.erro ?? "Sem conexão." })
-      feitas += d.feitas
+    let feitas = 0, falhas = 0, erroWa = "", tentou = 0
+    for (let p = 0; p < 400; p++) {
+      // Uma página que falhou (rede, tempo) tenta de novo uma vez antes de parar
+      let d = null
+      for (let t = 0; t < 2 && !d; t++) d = await fetch("/api/whatsapp/agente", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etiquetasWhatsapp: p }) }).then(r => r.ok ? r.json() : null).catch(() => null)
+      if (!d || d.erro) return setWa({ rodando: false, feitas, total: d?.total ?? 0, msg: d?.erro ?? `Parou na conversa ${tentou} (sem resposta do servidor). Clique de novo para continuar.` })
+      feitas += d.feitas; falhas += d.falhas ?? 0; erroWa ||= d.erroWa ?? ""; tentou = Math.min(d.total, tentou + 8)
+      // Tudo recusado nas primeiras páginas: o problema é geral, não adianta seguir
+      if (!feitas && falhas >= 16) return setWa({ rodando: false, feitas, total: d.total, msg: `O WhatsApp recusou as etiquetas (${erroWa || "sem detalhe"}).` })
       const falta = d.faltando?.length ? ` Faltam no app: ${d.faltando.join(", ")}.` : ""
-      setWa({ rodando: d.mais, feitas, total: d.total, msg: d.mais ? undefined : `Pronto: ${feitas} conversas etiquetadas no WhatsApp.${falta}` })
+      const recusou = falhas ? ` ${falhas} o WhatsApp recusou (${erroWa || "sem detalhe"}).` : ""
+      setWa({ rodando: d.mais, feitas: tentou, total: d.total, msg: d.mais ? undefined : `Pronto: ${feitas} conversas etiquetadas no WhatsApp.${recusou}${falta}` })
       if (!d.mais) return
     }
   }
