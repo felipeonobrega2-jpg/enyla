@@ -20,7 +20,9 @@ const hojeSP = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America
 
 export const ehDataDeVencimento = (s?: string | null) => !!s && s !== SEM_VENCIMENTO
 
-export function receberDigital(pedidos: PedidoParaReceber[] | undefined, lancamentos: LancamentoFinanceiro[], hoje = hojeSP()): PedidoReceberDigital[] {
+// `vinculos` (opcional): lancamentoId → data da linha do extrato. Restante com Pix vinculado conta como pago, não como a receber.
+export function receberDigital(pedidos: PedidoParaReceber[] | undefined, lancamentos: LancamentoFinanceiro[], hoje = hojeSP(), vinculos?: Map<string, string | null>): PedidoReceberDigital[] {
+  const vinculado = (l: LancamentoFinanceiro) => !!vinculos?.has(l.id) && /^dig-.+-restante$/.test(l.id)
   const porPedido = new Map<string, LancamentoFinanceiro[]>()
   for (const l of lancamentos) {
     const id = ehDigital(l) ? idDoLancamento(l) : null
@@ -30,8 +32,8 @@ export function receberDigital(pedidos: PedidoParaReceber[] | undefined, lancame
   for (const [id, receitas] of porPedido) {
     const p = (pedidos ?? []).find(x => x.id === id)
     if (p && (p.teste || p.status === "cancelado")) continue
-    const pagas = receitas.filter(l => l.status === "pago")
-    const pendentes = receitas.filter(l => l.status !== "pago")
+    const pagas = receitas.filter(l => l.status === "pago" || vinculado(l))
+    const pendentes = receitas.filter(l => l.status !== "pago" && !vinculado(l))
     const recebido = r2(pagas.reduce((s, l) => s + l.valor, 0))
     const saldo = r2(pendentes.reduce((s, l) => s + l.valor, 0))
     const pagoEm = pagas.map(l => dia(l.dataPagamento ?? l.dataVencimento)).filter(Boolean).sort().at(-1) ?? null
