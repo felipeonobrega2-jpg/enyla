@@ -29,6 +29,13 @@ describe("abertura com o nome do Felipe (ordem de 15/12/2026)", () => {
 })
 
 describe("trava SOU_FELIPE", () => {
+  it("a apresentação aprovada depois do pedido de desculpa pela demora não segura (18/12)", () => {
+    const t = "Oi, tudo bem? Desculpa a demora pra te responder! Aqui é o Luiz Felipe, da Jerograf / ENYLA 👋 Quantas caixinhas você precisa, mais ou menos?"
+    expect(assinaComoFelipe(t)).toBe(false)
+    expect(avaliarTravas({ texto: t })).toBeNull()
+    expect(assinaComoFelipe(`${t}\n\nAbraço,\nFelipe`)).toBe(true)
+    expect(assinaComoFelipe("Oi, tudo bem? Desculpa a demora! Sou o Felipe e já te passo o valor.")).toBe(true)
+  })
   it("a frase da saudação aprovada não segura, nem na resposta atrasada gerada pela IA (16/12)", () => {
     expect(assinaComoFelipe("Oi, tudo bem? Aqui é o Luiz Felipe, da ENYLA")).toBe(false)
     expect(assinaComoFelipe(velhaB)).toBe(false)

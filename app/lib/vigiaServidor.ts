@@ -299,7 +299,7 @@ async function cuidarDeQuemEspera(cfg: Cfg & { vigiaTentou?: string[]; esperaAvi
   const retentar = await msgsParaRetentar(
     ((await (await import("./registroAgente")).lerRegistros(300, { desde: new Date(agora.getTime() - 36 * 3_600_000).toISOString() }).catch(() => null)) ?? []) as never,
     new Map(await Promise.all(lista.slice(0, 60).map(async e => [e.jid, (await ultimaReal(e.jid))?.id ?? ""] as const))),
-    (cfg as { assinaFelipeRetentadas?: string[] }).assinaFelipeRetentadas ?? [], agora.getTime())
+    (cfg as { assinaFelipeRetentadasV2?: string[] }).assinaFelipeRetentadasV2 ?? [], agora.getTime())
   const retentadas: string[] = []
   const novasTentativas: string[] = []
   const motivos: { jid: string; motivo: string }[] = []
@@ -318,7 +318,7 @@ async function cuidarDeQuemEspera(cfg: Cfg & { vigiaTentou?: string[]; esperaAvi
     else motivos.push({ jid: e.jid, motivo: `despachar falhou (HTTP ${r.status}${r.erro ? ` ${r.erro}` : ""})` })   // não conta como tentada: tenta de novo na próxima rodada
   }
   const motivosPulo = motivos.slice(0, 20)
-  if (retentadas.length) await mudarConfig((d: typeof cfg & { assinaFelipeRetentadas?: string[] }) => ({ assinaFelipeRetentadas: [...retentadas, ...(d.assinaFelipeRetentadas ?? [])].slice(0, 300) })).catch(() => null)
+  if (retentadas.length) await mudarConfig((d: typeof cfg & { assinaFelipeRetentadasV2?: string[] }) => ({ assinaFelipeRetentadasV2: [...retentadas, ...(d.assinaFelipeRetentadasV2 ?? [])].slice(0, 300) })).catch(() => null)
   if (novasTentativas.length) await mudarConfig((d: typeof cfg & { vigiaTentouV3?: MarcaTentativa[] }) => ({ vigiaTentouV3: comNovasMarcas(d.vigiaTentouV3, novasTentativas, agora.getTime()) }))
   // O resto é seu: aviso no WhatsApp (no máximo uma mensagem a cada 30 min; cada conversa a cada 3 h)
   const avisadas = cfg.esperaAvisada ?? {}
