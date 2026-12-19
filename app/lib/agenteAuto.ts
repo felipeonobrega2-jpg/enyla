@@ -118,23 +118,41 @@ async function lerEtiquetasDoWhatsapp(): Promise<{ lista: EtiquetaWa[]; erro?: s
   return { lista }
 }
 async function etiquetasDoWhatsapp() { return (await lerEtiquetasDoWhatsapp()).lista }
-async function sincronizarNoWhatsapp(number: string, antes: string[], depois: string[]) {
+// Número para o Evolution: telefone só com dígitos; sem telefone, o próprio jid (o Evolution aceita jid com @, inclusive @lid)
+export const numeroParaEtiqueta = (telefone: string | null | undefined, jid: string) => {
+  const t = (telefone ?? "").replace(/\D/g, "")
+  return t.length >= 10 ? t : jid
+}
+// Devolve quantas etiquetas o WhatsApp aceitou e o primeiro erro (antes o erro sumia e a tela dizia "Pronto" sem ter feito nada)
+async function sincronizarNoWhatsapp(number: string, antes: string[], depois: string[]): Promise<{ ok: number; falhas: number; erro?: string }> {
   const mudancas = [
     ...depois.filter(e => !antes.includes(e)).map(e => ({ e, action: "add" })),
     ...antes.filter(e => !depois.includes(e)).map(e => ({ e, action: "remove" })),
   ].filter(m => ehEtiquetaDoAgente(m.e))
-  if (!mudancas.length) return
+  const r = { ok: 0, falhas: 0 } as { ok: number; falhas: number; erro?: string }
+  if (!mudancas.length) return r
   const lista = await etiquetasDoWhatsapp().catch(() => [])
   const id = (nome: string) => lista.find(l => l.name?.trim().toLowerCase() === nome.toLowerCase())?.id
   for (const m of mudancas) {
     const labelId = id(m.e)
-    if (labelId) await evo("/label/handleLabel/{i}", { method: "POST", body: JSON.stringify({ number, labelId, action: m.action }) }).catch(() => null)
+    if (!labelId) continue
+    const x = await evo<{ message?: unknown; response?: { message?: unknown } }>("/label/handleLabel/{i}", { method: "POST", body: JSON.stringify({ number, labelId, action: m.action }) })
+      .catch(() => ({ ok: false, status: 0, corpo: null }))
+    if (x.ok) { r.ok++; continue }
+    r.falhas++
+    if (!r.erro) {
+      const c = x.corpo as { message?: unknown; response?: { message?: unknown } } | null
+      const msg = c ? JSON.stringify(c.response?.message ?? c.message ?? c).slice(0, 160) : ""
+      r.erro = x.status ? `o WhatsApp respondeu ${x.status}${msg ? `: ${msg}` : ""}` : "o WhatsApp não respondeu a tempo"
+    }
   }
+  return r
 }
 
 // Manda para o WhatsApp Business as etiquetas do agente que já estão no sistema (arrumação em lote).
 // Em páginas: devolve quantas conversas foram e se ainda há mais.
-export async function enviarEtiquetasAoWhatsapp(pagina: number, tamanho = 30) {
+// Páginas pequenas: cada conversa pode ter várias etiquetas e a rota tem 60 s na Vercel
+export async function enviarEtiquetasAoWhatsapp(pagina: number, tamanho = 8) {
   const nomes = Object.keys(COR_ETIQUETA_AGENTE)
   const { data, count } = await supabase.from("whatsapp_conversas").select("jid, telefone, etiquetas", { count: "exact" })
     .overlaps("etiquetas", nomes).order("jid").range(pagina * tamanho, pagina * tamanho + tamanho - 1)
@@ -144,13 +162,16 @@ export async function enviarEtiquetasAoWhatsapp(pagina: number, tamanho = 30) {
   if (!lista.length) return { feitas: 0, total: count ?? 0, mais: false, erro: "O WhatsApp conectado ao sistema não devolveu nenhuma etiqueta. Se você já criou no app, edite uma delas (mude a cor e salve) para o WhatsApp avisar o sistema, e tente de novo." }
   const faltando = nomes.filter(n => !lista.some(l => l.name?.trim().toLowerCase() === n.toLowerCase()))
   const fila = [...(data ?? [])]
-  await Promise.all(Array.from({ length: 5 }, async () => {
+  let feitas = 0, falhas = 0, erroWa: string | undefined
+  await Promise.all(Array.from({ length: 4 }, async () => {
     while (fila.length) {
       const c = fila.shift()!
-      await sincronizarNoWhatsapp(c.telefone || c.jid, [], (c.etiquetas ?? []) as string[])
+      const r = await sincronizarNoWhatsapp(numeroParaEtiqueta(c.telefone, c.jid), [], (c.etiquetas ?? []) as string[])
+      if (r.ok) feitas++
+      if (r.falhas) { falhas++; erroWa ??= r.erro }
     }
   }))
-  return { feitas: (data ?? []).length, total: count ?? 0, mais: (pagina + 1) * tamanho < (count ?? 0), faltando }
+  return { feitas, falhas, erroWa, total: count ?? 0, mais: (pagina + 1) * tamanho < (count ?? 0), faltando }
 }
 
 // Troca as etiquetas (e a etapa do funil, se veio) no sistema e no WhatsApp
@@ -165,7 +186,7 @@ export async function aplicar(c: Conversa, etiquetasPedidas: string[], etapa: st
   if (etapa && etapa !== c.status_lead) { campos.status_lead = etapa; campos.ultima_classificacao_at = new Date().toISOString() }
   if (!Object.keys(campos).length) return
   await supabase.from("whatsapp_conversas").update(campos).eq("jid", c.jid)
-  if (!mesmas) await sincronizarNoWhatsapp(c.telefone || c.jid, antes, etiquetas)
+  if (!mesmas) await sincronizarNoWhatsapp(numeroParaEtiqueta(c.telefone, c.jid), antes, etiquetas)
   c.etiquetas = etiquetas
   if (etapa) c.status_lead = etapa
 }
