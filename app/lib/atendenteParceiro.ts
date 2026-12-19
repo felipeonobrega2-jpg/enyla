@@ -14,10 +14,12 @@ import { prospectoExcluido, registrar, MOTIVO_FORA_DA_JANELA } from "./ordemPros
 import type { ProspectoDoJid } from "./prospectorTrava"
 import { compactarEsquema, restaurarNulos } from "./esquemaCompacto"
 import { ESQUEMA_EXTRACAO, aplicarRascunho, faltaDoRascunho, mesclarRascunho, novoRascunho, rascunhoDoProspecto, resumoDoRascunho, temDado, type Extraido } from "./rascunhoParceiro"
-import type { CadastroParceiro } from "./parceiros"
+import { faltaDoCadastro, type CadastroParceiro } from "./parceiros"
 import type { Bloco } from "./pedidoAtendente"
 
 export const LINK_PARCEIROS = "https://app.enyla.com.br/parceiros"
+/** Link do cadastro com a origem (e o id do prospecto): o /parceiros marca o cadastro como vindo da prospecção. */
+export const linkParceiros = (prospectoId?: number | string | null) => `${LINK_PARCEIROS}?o=prospector${prospectoId != null && prospectoId !== "" ? `&p=${encodeURIComponent(String(prospectoId))}` : ""}`
 const LINK_SISTEMA_FORNECEDORES = "https://app.enyla.com.br/?aba=fornecedores"
 export const POR_ATENDENTE = "atendente_auto"
 export const TEXTO_OPT_OUT = "Tudo bem, retiramos o seu contato e não vamos mais te enviar mensagens. Obrigado pela atenção!"
@@ -79,37 +81,41 @@ const novasDoLead = (ms: Msg[]): string[] => {
   return ms.slice(ult + 1).filter(m => !m.from_me).map(m => m.corpo ?? "")
 }
 
-/** Cadastro em /parceiros com o mesmo telefone (ou CNPJ, quando o prospecto tem): a gráfica já se cadastrou. */
-async function jaCadastrou(p: ProspectoDoJid): Promise<boolean> {
-  const cfg = await lerCampos<{ cadastrosParceiros?: { whatsapp?: string; documento?: string; status?: string; origem?: string; faltando?: string[] }[] }>(["cadastrosParceiros"]).catch(() => ({ cadastrosParceiros: [] }))
+/** Cadastro em /parceiros com o mesmo telefone (ou CNPJ, quando o prospecto tem): a gráfica já se cadastrou.
+ *  `faltando` = o que ainda não passa nas regras mínimas (lista vazia = completo). Só leitura: nada é gravado. */
+async function cadastroDoProspecto(p: ProspectoDoJid): Promise<{ faltando: string[] } | null> {
+  const cfg = await lerCampos<{ cadastrosParceiros?: (Partial<CadastroParceiro> & { faltando?: string[] })[] }>(["cadastrosParceiros"]).catch(() => ({ cadastrosParceiros: [] }))
   const chave = chaveTelefone(p.telefone)
   const cnpj = String((p as { cnpj?: string | null }).cnpj ?? "").replace(/\D/g, "")
-  return (cfg.cadastrosParceiros ?? []).some(c => c.status !== "recusado"
+  const c = (cfg.cadastrosParceiros ?? []).find(c => c.status !== "recusado"
     && !(c.origem === "prospector" && c.faltando?.length)   // rascunho incompleto feito pela conversa: ainda não é cadastro feito
     && ((!!chave && chaveTelefone(c.whatsapp) === chave) || (cnpj.length === 14 && String(c.documento ?? "").replace(/\D/g, "") === cnpj)))
+  // Rascunho da conversa (tem `faltando` gravado): quem cobra o que falta é o fluxo do rascunho, não a regra do formulário
+  return c ? { faltando: c.origem === "prospector" && Array.isArray(c.faltando) ? [] : faltaDoCadastro(c) } : null
 }
 
 /** Troca qualquer link da ENYLA que a IA escreveu pelo oficial (só se pode mandar) ou tira; nunca www, nunca repetido. */
-export function ajustarLink(texto: string, a: { pode: boolean; quer: boolean }): string {
+export function ajustarLink(texto: string, a: { pode: boolean; quer: boolean; link?: string }): string {
+  const oficial = a.link ?? LINK_PARCEIROS
   const re = /(?:https?:\/\/)?(?:www\.|app\.)?enyla\.com\.br\S*/gi
   const tinha = re.test(texto)
   let usado = false
   let t = texto.replace(re, () => {
     if (!a.pode || usado) return a.pode ? "" : "o link que já te enviei"
     usado = true
-    return LINK_PARCEIROS
+    return oficial
   })
   t = t.replace(/[ \t]+\n/g, "\n").replace(/ {2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim()
-  if (a.pode && a.quer && !tinha) t = `${t}\n\n${LINK_PARCEIROS}`
+  if (a.pode && a.quer && !tinha) t = `${t}\n\n${oficial}`
   return t
 }
 
 type Rasc = { resumo: string; falta: string[]; completo: boolean }
-function prompt(a: { nome: string; conhecimento: string; jaMandouLink: boolean; jaCadastrou: boolean; rascunho?: Rasc; semPreco?: boolean }) {
+function prompt(a: { nome: string; conhecimento: string; jaMandouLink: boolean; jaCadastrou: boolean; faltando?: string[]; rascunho?: Rasc; semPreco?: boolean }) {
   return `Você é o Atendente da ENYLA (gráfica de embalagens) conversando no WhatsApp com ${a.nome}, uma gráfica que respondeu ao nosso convite para ser PARCEIRA da ENYLA. Ela NÃO é cliente: é uma possível parceira que faria serviços de produção para nós.
 Seu objetivo em cada resposta: tirar a dúvida dela e levá-la ao cadastro em ${LINK_PARCEIROS}.
 Como funciona (fatos oficiais): o cadastro leva uns 5 minutos; depois o Felipe analisa e chama a gráfica no WhatsApp. Pagamento: ${PAGAMENTO}.
-${a.jaCadastrou ? "Esta gráfica JÁ fez o cadastro: agradeça, diga que o Felipe analisa e chama no WhatsApp, e não mande o link." : a.jaMandouLink ? "O link do cadastro JÁ foi enviado nesta conversa: não repita o link; se ela perguntar, diga que está acima na conversa." : `Mande o link do cadastro (${LINK_PARCEIROS}) quando fizer sentido, uma vez só, e marque enviar_link=true.`}
+${a.jaCadastrou ? `Esta gráfica JÁ fez o cadastro: agradeça, diga que o Felipe analisa e chama no WhatsApp, e não mande o link.${a.faltando?.length ? ` Mas o cadastro está INCOMPLETO. Falta: ${a.faltando.join("; ")}. Peça só isso, no máximo dois itens por mensagem, de forma simples, e diga que com isso o Felipe consegue analisar. Não diga que o cadastro foi aprovado nem prometa aprovação, volume ou prazo.` : ""}` : a.jaMandouLink ? "O link do cadastro JÁ foi enviado nesta conversa: não repita o link; se ela perguntar, diga que está acima na conversa." : `Mande o link do cadastro (${LINK_PARCEIROS}) quando fizer sentido, uma vez só, e marque enviar_link=true.`}
 ${a.rascunho ? `\nO que a gráfica já contou pelo WhatsApp (guardado como rascunho de cadastro): ${a.rascunho.resumo}.
 ${a.rascunho.completo ? "O rascunho está COMPLETO: agradeça, confirme em uma frase o que entendeu e diga que o Felipe analisa e chama no WhatsApp. Não peça mais nada e não mande o link." : `Ainda falta: ${a.rascunho.falta.join("; ")}.
 Agradeça, confirme em uma frase o que entendeu e pergunte SÓ o que falta, no máximo UM ou DOIS itens da lista (os primeiros). Não repita o que ela já disse, não repita o link e não repita valores: diga só que anotou.`}
@@ -215,7 +221,8 @@ export async function responderParceiro(p: ProspectoDoJid, jid: string, deps: De
   if (!cfg.apiKey) return { enviou: false, motivo: "sem chave da IA" }
   // Rascunho de cadastro pela conversa: extrai, grava (um por prospecto) e avisa o Felipe quando fica completo
   const rasc = await atualizarRascunho(p, ms, dela, cfg.apiKey).catch(() => null)
-  const cadastrou = await jaCadastrou(p).catch(() => false)
+  const cadastro = await cadastroDoProspecto(p).catch(() => null)
+  const cadastrou = !!cadastro
   const rascunho = rasc ? { resumo: resumoDoRascunho(rasc.cadastro), falta: rasc.cadastro.faltando ?? [], completo: rasc.completo } : undefined
   if (rasc?.completo && !rasc.eraCompleto) {
     await deps.avisar(`📝 *Cadastro de parceiro completo pelo WhatsApp* · gráfica ${nome} (Prospector)\nPendente da sua análise (${rasc.cadastro.id}): ${LINK_SISTEMA_FORNECEDORES}\nwa.me/${chaveTelefone(p.telefone) ? "55" + chaveTelefone(p.telefone) : jid.split("@")[0]}`).catch(() => null)
@@ -228,7 +235,7 @@ export async function responderParceiro(p: ProspectoDoJid, jid: string, deps: De
     const resp = await clienteClaude(cfg.apiKey, "atendente_parceiro").beta.messages.create({
       model: MODELO, max_tokens: 800,
       output_config: { effort: "low", format: { type: "json_schema", schema: ESQUEMA } },
-      system: prompt({ nome, conhecimento, jaMandouLink, jaCadastrou: cadastrou, rascunho, semPreco }),
+      system: prompt({ nome, conhecimento, jaMandouLink, jaCadastrou: cadastrou, faltando: cadastro?.faltando, rascunho, semPreco }),
       messages: [{ role: "user", content: `Conversa recente:\n${ms.map(m => `${m.from_me ? "ENYLA" : "Gráfica"}: ${String(m.corpo).slice(0, 400)}`).join("\n")}\n\nResponda a(s) última(s) mensagem(ns) da gráfica.` }],
     })
     saida = JSON.parse(resp.content.flatMap(c => c.type === "text" ? [c.text] : []).join(""))
@@ -241,7 +248,7 @@ export async function responderParceiro(p: ProspectoDoJid, jid: string, deps: De
     await deps.avisar(`⏸️ *Segurei a resposta à gráfica ${nome}* (Prospector)\nMotivo: a IA citou valor em reais.\nIa mandar:\n${bruto}`).catch(() => null)
     return { enviou: false, motivo: "segurou: a IA citou valor em reais" }
   }
-  const texto = ajustarLink(bruto, { pode: !jaMandouLink && !cadastrou, quer: saida.enviar_link === true })
+  const texto = ajustarLink(bruto, { pode: !jaMandouLink && !cadastrou, quer: saida.enviar_link === true, link: linkParceiros(p.id) })
   // As três perguntas sem resposta oficial: a regra deterministica e a IA se somam
   const pendentes = [...new Set([...perguntasSemResposta(dela), ...((saida.perguntas_sem_resposta ?? []).filter((x): x is TemaPendente => x in ROTULO))])]
 
@@ -252,7 +259,7 @@ export async function responderParceiro(p: ProspectoDoJid, jid: string, deps: De
     return { enviou: false, motivo: `envio falhou: ${e.erro}` }
   }
   // Cadastro já feito vale mais que "respondeu"; senão, a primeira resposta
-  const etapaFinal = (cadastrou || rasc?.completo) && podeTransicionar(p.etapa as EtapaFunil, "cadastrou", false) ? "cadastrou" : avanca ? "respondeu" : null
+  const etapaFinal = ((cadastrou && !cadastro?.faltando.length) || rasc?.completo) && podeTransicionar(p.etapa as EtapaFunil, "cadastrou", false) ? "cadastrou" : avanca ? "respondeu" : null
   await registrar(p, { motivo: rasc ? `resposta automática do Atendente (modo parceiro); rascunho de cadastro ${rasc.cadastro.id}: ${rasc.completo ? "completo, pendente de análise do Felipe" : `falta ${rasc.cadastro.faltando?.length}`}` : "resposta automática do Atendente (modo parceiro)", etapa: etapaFinal ?? p.etapa, mensagem: { direcao: "enviada", canal: "whatsapp", por: POR_ATENDENTE, texto, em } }, etapaFinal ? { etapa: etapaFinal } : camposResposta).catch(() => null)
   if (semPreco) await registrar(p, { motivo: "gráfica sem preço fixo: modo orcamento_por_pedido (explicado pela IA)", modo_parceira: "orcamento_por_pedido" }).catch(() => null)
   for (const tema of pendentes) {

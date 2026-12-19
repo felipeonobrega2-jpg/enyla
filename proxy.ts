@@ -15,6 +15,7 @@ export default auth(async (req) => {
     pathname.startsWith("/aprovar") ||
     pathname === "/parceiros" ||                // cadastro público Parceiros ENYLA
     pathname === "/api/parceiros/cadastro" ||
+    pathname === "/api/parceiros/cnpj" ||       // consulta pública do CNPJ no formulário (BrasilAPI)
     pathname === "/parceiros/termos" ||         // Termos de Parceria (texto e aceite por token do cadastro)
     pathname === "/api/parceiros/termos" ||
 
