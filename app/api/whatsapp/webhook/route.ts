@@ -12,7 +12,8 @@ import { conferirSinais, talvezAcertoSemanal, talvezCorrigirDigital, talvezAjust
 import { talvezAdicionarIdeias, talvezCadastrarSubcategorias, talvezAdicionarGastosFixos } from "@/app/lib/ideiasServidor"
 import { talvezConferirMeta } from "@/app/lib/metaSaldoServidor"
 import { talvezTesteAbertura } from "@/app/lib/aberturaABServidor"
-import { marcarOrigemPelaFrase, talvezMarcarOrigens } from "@/app/lib/origensWhatsappServidor"
+import { marcarOrigemPelaFrase, talvezMarcarOrigens, gravarReferral } from "@/app/lib/origensWhatsappServidor"
+import { extrairReferral } from "@/app/lib/referralAnuncio"
 import { talvezAvisarGastos } from "@/app/lib/gastosServidor"
 import { talvezCampanhaDigital } from "@/app/lib/campanhaDigitalServidor"
 import { talvezPedirMedida } from "@/app/lib/pedirMedidaServidor"
@@ -89,11 +90,15 @@ export async function POST(req: NextRequest) {
       // Mensagem atrasada (a Evolution entregou depois): se o agente já respondeu depois do horário dela, marca para revisão
       if (data?.key?.id && data.key.remoteJid && novas.has(data.key.id) && !data.key.fromMe && !deveIgnorar(data.key.remoteJid))
         after(() => import("@/app/lib/entradaCompleta").then(m => m.conferirAtrasadas([{ id: data.key.id, jid: data.key.remoteJid!, fromMe: false, ts: new Date((Number(data.messageTimestamp) || Date.now() / 1000) * 1000).toISOString() }])).catch(e => console.error("[atrasadas]", e)))
-      // Clique no anúncio (o WhatsApp marca a primeira mensagem): grava a origem na hora, sem esperar a classificação do dia.
-      // Só uma dica para o funil e para o agente; nada do payload é usado além disso.
-      if (data?.key?.id && novas.has(data.key.id) && !data.key.fromMe && /externalAdReply|conversionSource|"ctwa/i.test(JSON.stringify(data))) {
-        const { data: salva } = await supabase.from("whatsapp_mensagens").select("jid").eq("id", data.key.id).maybeSingle()
-        if (salva?.jid) await supabase.from("whatsapp_conversas").update({ campanha: JSON.stringify({ canal: "anuncio", entrada: new Date().toISOString() }) }).eq("jid", salva.jid).is("campanha", null)
+      // Clique no anúncio (o WhatsApp marca a primeira mensagem): grava o referral exato (id do anúncio, link, título,
+      // ctwa_clid) e resolve conjunto e campanha pela leitura da Meta. Só leitura; não muda o Atendente nem envia nada.
+      const referral = extrairReferral(data)
+      if (data?.key?.id && novas.has(data.key.id) && !data.key.fromMe && (referral || /externalAdReply|conversionSource|"ctwa/i.test(JSON.stringify(data)))) {
+        const { data: salva } = await supabase.from("whatsapp_mensagens").select("jid, ts").eq("id", data.key.id).maybeSingle()
+        if (salva?.jid) {
+          await supabase.from("whatsapp_conversas").update({ campanha: JSON.stringify({ canal: "anuncio", entrada: new Date().toISOString() }) }).eq("jid", salva.jid).is("campanha", null)
+          if (referral) after(() => gravarReferral(salva.jid, referral, salva.ts).catch(e => console.error("[referral]", e)))
+        }
       }
       // Frase pronta do anúncio (o jeito que quase sempre identifica o lead): marca na hora
       else if (data?.key?.id && novas.has(data.key.id) && !data.key.fromMe && !deveIgnorar(data.key.remoteJid ?? "")) {
@@ -133,6 +138,16 @@ export async function POST(req: NextRequest) {
       const atrasadas = msgs.filter(m => m?.key?.id && m.key.remoteJid && novasSet.has(m.key.id) && !m.key.fromMe && !deveIgnorar(m.key.remoteJid))
         .map(m => ({ id: m.key.id, jid: m.key.remoteJid, fromMe: false, ts: new Date((Number(m.messageTimestamp) || Date.now() / 1000) * 1000).toISOString() }))
       if (atrasadas.length) after(() => import("@/app/lib/entradaCompleta").then(m => m.conferirAtrasadas(atrasadas)).catch(e => console.error("[atrasadas]", e)))
+      // Histórico: se a 1ª mensagem do lead veio com referral e ainda não há adId, grava anúncio e conjunto
+      const comReferral = msgs.filter(m => m?.key?.id && novasSet.has(m.key.id) && !m.key.fromMe && extrairReferral(m))
+      if (comReferral.length) after(() => (async () => {
+        for (const m of comReferral) {
+          const ref = extrairReferral(m)
+          if (!ref || !m.key?.id) continue
+          const { data: salva } = await supabase.from("whatsapp_mensagens").select("jid, ts").eq("id", m.key.id).maybeSingle()
+          if (salva?.jid) await gravarReferral(salva.jid, ref, salva.ts).catch(e => console.error("[referral]", e))
+        }
+      })().catch(e => console.error("[referral histórico]", e)))
       return NextResponse.json({ ok: true, processed })
     }
 

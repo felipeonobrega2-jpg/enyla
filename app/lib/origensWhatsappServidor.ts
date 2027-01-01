@@ -5,6 +5,7 @@ import { lerConfigLinha } from "./configAtomica"
 import { supabase } from "./supabase"
 import { ENTRADAS_PADRAO, entradaDaMensagem, campanhaDoDia, normalizar, OrigemConversa } from "./origemWhatsapp"
 import { clienteDaConversa, Vinculos } from "./vinculoWhatsapp"
+import { origemExata, origemComReferral, resolverAnuncio, dadosDoAnuncioGraph, type ReferralAnuncio, type DadosAnuncio } from "./referralAnuncio"
 import { nomeChave } from "./negocio"
 import { gravarCampos } from "./configAtomica"
 
@@ -72,9 +73,20 @@ export async function classificarOrigens() {
     const c = campanhaDoDia(dia, candidatas.get(e.frase) ?? [], porDia, nomes)
     origens.set(jid, c ? { canal: "anuncio", ...c, entrada: m.ts } : { canal: "anuncio", entrada: m.ts })
   }
-  for (const [jid, o] of origens) await supabase.from("whatsapp_conversas").update({ campanha: JSON.stringify(o) }).eq("jid", jid)
+  // Origem exata (vinda do referral do anúncio) não é sobrescrita pela inferência
+  const exatas = new Set<string>()
+  if (origens.size) {
+    const { data: jaMarcadas } = await supabase.from("whatsapp_conversas").select("jid, campanha").in("jid", [...origens.keys()]).ilike("campanha", "%adId%")
+    for (const c of jaMarcadas ?? []) { try { if (origemExata(JSON.parse(c.campanha))) exatas.add(c.jid) } catch { /* ignora */ } }
+  }
+  for (const [jid, o] of origens) if (!exatas.has(jid)) await supabase.from("whatsapp_conversas").update({ campanha: JSON.stringify(o) }).eq("jid", jid)
 
   // 4. Clientes ligados às conversas: preenche a origem de quem ainda não tem
+  const origemPorJid = new Map(origens)
+  if (exatas.size) {
+    const { data: gravadas } = await supabase.from("whatsapp_conversas").select("jid, campanha").in("jid", [...exatas])
+    for (const c of gravadas ?? []) { try { const o = JSON.parse(c.campanha); if (o?.canal) origemPorJid.set(c.jid, o) } catch { /* ignora */ } }
+  }
   const { data: conversas } = await supabase.from("whatsapp_conversas").select("jid, nome").in("jid", [...origens.keys()])
   const { data: cards } = await supabase.from("KanbanCard").select("nomeCliente")
   const { data: cadastro } = await supabase.from("Cliente").select("id, nome, origemCampanhaId")
@@ -82,7 +94,7 @@ export async function classificarOrigens() {
   const origensClientes = { ...(cfg.origensClientes ?? {}) } as Record<string, { canal: string; detalhe?: string }>
   let clientes = 0
   for (const c of conversas ?? []) {
-    const o = origens.get(c.jid)!
+    const o = origemPorJid.get(c.jid)!
     const cli = clienteDaConversa(c, nomesClientes, cfg.vinculosWhatsapp as Vinculos)
     if (!cli) continue
     const k = nomeChave(cli.nome)
@@ -117,6 +129,31 @@ export async function marcarOrigemPelaFrase(jid: string, corpo: string | null, t
   const { data } = await supabase.from("whatsapp_conversas").update({ campanha: JSON.stringify({ canal: e.canal, entrada: ts }) })
     .eq("jid", jid).is("campanha", null).select("jid")
   return !!data?.length
+}
+
+async function resolverAnuncioAoVivo(adId: string): Promise<DadosAnuncio | null> {
+  try {
+    const { leituraMetaAds, resolverTokenConta } = await import("./metaAdsLeitura")
+    const daLista = resolverAnuncio(adId, await leituraMetaAds())
+    if (daLista) return daLista
+    // A leitura da porta corta em 200 anúncios: GET pontual, só leitura, sem gravar token no log
+    const { token } = await resolverTokenConta()
+    const qs = new URLSearchParams({ fields: "id,name,adset_id,campaign_id,adset{id,name},campaign{id,name}", access_token: token })
+    const j = await fetch(`${BASE}/${encodeURIComponent(adId)}?${qs}`, { signal: AbortSignal.timeout(15000) }).then(r => r.json()).catch(() => null)
+    return dadosDoAnuncioGraph(adId, j)
+  } catch { return null }
+}
+
+// Clique no anúncio (referral exato): grava source_id/url/headline/ctwa_clid e resolve anúncio, conjunto e campanha
+// pela leitura da Meta (só leitura). Sem a Meta, o referral fica gravado e a campanha inferida segue valendo.
+export async function gravarReferral(jid: string, ref: ReferralAnuncio, ts: string) {
+  const { data: conv } = await supabase.from("whatsapp_conversas").select("campanha").eq("jid", jid).maybeSingle()
+  let atual: Record<string, unknown> | null = null
+  try { atual = conv?.campanha ? JSON.parse(conv.campanha) : null } catch { atual = null }
+  if (atual?.adId) return false   // o primeiro clique vale; mensagens seguintes não trocam o anúncio
+  const resolvido = await resolverAnuncioAoVivo(ref.adId)
+  await supabase.from("whatsapp_conversas").update({ campanha: JSON.stringify(origemComReferral(atual, ref, resolvido, ts)) }).eq("jid", jid)
+  return true
 }
 
 // Repasse (a cada 30 min, carona no webhook): conversas dos últimos 3 dias ainda sem origem, pela 1ª mensagem do contato

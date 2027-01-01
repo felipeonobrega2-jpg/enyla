@@ -1166,7 +1166,7 @@ export function OrigemDaConversa({ campanha }: { campanha?: string | null }) {
   if (!o) return null
   return (
     <p className="text-[11px]" style={{ color: "var(--text-faint)" }}>
-      {o.canal === "anuncio" ? <>veio do anúncio{o.campanhaNome ? <> · <b style={{ color: "#c57800" }}>{o.campanhaNome}</b>{o.provavel ? " (provável)" : ""}</> : ""}</> : o.canal === "site" ? "veio pelo botão do site" : "veio do Instagram"}
+      {o.canal === "anuncio" ? <>veio do anúncio{o.campanhaNome ? <> · <b style={{ color: "#c57800" }}>{o.campanhaNome}</b>{o.provavel ? " (provável)" : ""}</> : ""}{o.conjuntoNome ? <> · {o.conjuntoNome}</> : ""}{o.adNome ? <> · {o.adNome}</> : ""}</> : o.canal === "site" ? "veio pelo botão do site" : "veio do Instagram"}
     </p>
   )
 }
