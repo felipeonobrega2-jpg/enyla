@@ -7,7 +7,7 @@ const est = vi.hoisted(() => ({ guardada: null as unknown, msgs: [] as { from_me
 vi.mock("@/app/lib/configAtomica", () => ({ lerConfigLinha: vi.fn(async () => ({ data: { data: {} } })), mudarConfig: vi.fn(async () => ({})) }))
 vi.mock("../app/lib/configAtomica", () => ({ lerConfigLinha: vi.fn(async () => ({ data: { data: {} } })), mudarConfig: vi.fn(async () => ({})) }))
 vi.mock("../app/lib/notificar", () => ({ notificar: vi.fn(), LINK_SISTEMA: "" }))
-vi.mock("../app/lib/claude", () => ({ MODELO: "m", clienteClaude: () => ({ beta: { messages: { create: est.ia } } }) }))
+vi.mock("../app/lib/claude", () => ({ MODELO: "m", modeloDe: () => "m", clienteClaude: () => ({ beta: { messages: { create: est.ia } } }) }))
 vi.mock("../app/lib/supabase", () => ({
   supabase: {
     from: (tabela: string) => {

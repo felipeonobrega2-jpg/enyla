@@ -3,7 +3,7 @@
 
 import { lerConfigLinha } from "./configAtomica"
 import { supabase } from "./supabase"
-import { clienteClaude, MODELO } from "./claude"
+import { clienteClaude, modeloDe } from "./claude"
 import { mudarConfig } from "./configAtomica"
 import { notificar, LINK_SISTEMA } from "./notificar"
 import { clienteDaConversa, ligacaoForte, Vinculos } from "./vinculoWhatsapp"
@@ -47,7 +47,7 @@ export async function perguntarIA(cfg: Cfg, nome: string | null, texto: string, 
   if (!cfg.apiKey) return null
   const ensinado = conhecimentoNoPrompt((cfg.conhecimentoAgente ?? []).filter(i => i.id.startsWith("felipe-")))
   const resp = await clienteClaude(cfg.apiKey, origem).beta.messages.create(
-    pedidoClassificador({ modelo: MODELO, nome, texto, filtro: filtroDoAgente(cfg), ensinado }))
+    pedidoClassificador({ modelo: modeloDe("classificador"), nome, texto, filtro: filtroDoAgente(cfg), ensinado }))
   const json = resp.content.flatMap(b => b.type === "text" ? [b.text] : []).join("")
   try { return JSON.parse(json) as Classificacao } catch { return null }
 }
