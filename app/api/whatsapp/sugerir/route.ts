@@ -6,6 +6,7 @@ import { clienteClaude, erroClaude, FALLBACK, MODELO, MSG_RECUSA } from "@/app/l
 import { clienteDaConversa, Vinculos } from "@/app/lib/vinculoWhatsapp"
 import { licoesNoPrompt, LicoesIA } from "@/app/lib/licoesIA"
 import { conhecimentoNoPrompt, Conhecimento } from "@/app/lib/agenteLeads"
+import { dataParaIA } from "@/app/lib/atendente"
 
 export const maxDuration = 60
 
@@ -53,7 +54,9 @@ Regras fixas, acima de qualquer coisa:
 
 O que o Felipe ensinou sobre o negócio (fatos; não invente além disto):
 ${doAgente}` : ""
-  })()}${licoesNoPrompt(cfg.licoesIA?.mensagens)}`
+  })()}${licoesNoPrompt(cfg.licoesIA?.mensagens)}
+
+${dataParaIA()}`
 
   const pedido = `Situação: ${motivo ?? "mensagem da fila"}${cliente ? ` · cliente: ${cliente}` : ""}
 Sugestão de partida (ajuste ao tom e ao que já foi conversado; não repita o que ele já disse há pouco):

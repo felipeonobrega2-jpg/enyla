@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
-import { cumprimentoDoHorario, corrigirCumprimento, agoraParaIA } from "../app/lib/atendente"
+import { cumprimentoDoHorario, corrigirCumprimento, agoraParaIA, dataParaIA } from "../app/lib/atendente"
+import { pedidoAtendente } from "../app/lib/pedidoAtendente"
 
 // Horários de São Paulo (UTC-3)
 const sp = (h: number, m = 0) => new Date(Date.UTC(2026, 10, 5, h + 3, m))
@@ -26,5 +27,20 @@ describe("cumprimento do horário", () => {
   it("a IA recebe a hora e o cumprimento certo", () => {
     expect(agoraParaIA(sp(19, 5))).toContain('19:05 em São Paulo')
     expect(agoraParaIA(sp(19, 5))).toContain('"boa noite"')
+  })
+  it("a IA recebe a data e o ano atuais (01/01/2027, 18h05) e a regra de não citar outro ano", () => {
+    const anoNovo = new Date(Date.UTC(2027, 0, 1, 21, 5)) // 18h05 em São Paulo
+    expect(dataParaIA(anoNovo)).toContain("sexta-feira, 01/01/2027")
+    expect(dataParaIA(anoNovo)).toContain("O ano atual é 2027")
+    expect(dataParaIA(anoNovo)).toContain("Nunca cite ano")
+    expect(agoraParaIA(anoNovo)).toContain("01/01/2027")
+  })
+  it("o system prompt do Atendente, Follow-up e Reativação leva a regra do ano e o pedido leva o ano de hoje", () => {
+    const base = { modelo: "m", cfg: {}, contexto: "", origem: "", historico: "", historicoAnterior: "", blocos: [], nomeConversa: null, agora: agoraParaIA(new Date(Date.UTC(2027, 0, 1, 21, 5))) }
+    for (const opts of [{ followUp: 1 as const }, { reativar: { dias: 10, motivo: "" } }, { automatico: true }]) {
+      const p = pedidoAtendente({ ...base, opts })
+      expect(p.system[0].text).toContain("Nunca cite ano em saudação")
+      expect(JSON.stringify(p.messages)).toContain("01/01/2027")
+    }
   })
 })

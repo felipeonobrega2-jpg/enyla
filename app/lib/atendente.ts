@@ -95,9 +95,17 @@ export function corrigirCumprimento(texto: string, d = new Date()) {
   })).join("")
 }
 
+// Data e ano de hoje (São Paulo) e a regra do ano, para o system prompt de todo agente que escreve a lead ou cliente.
+// Sem isso o modelo supõe o ano (01/01/2027: "que 2025 venha com muita coisa boa").
+export function dataParaIA(d = new Date()) {
+  const dia = d.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" })
+  const ano = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", year: "numeric" }).format(d)
+  return `Hoje é ${dia}. O ano atual é ${ano}. Nunca cite ano em saudação ou votos (ex.: "que 2025 venha com muita coisa boa"), a menos que seja o ano atual (${ano}); na dúvida, não cite ano.`
+}
+
 // Linha para a IA: dia, hora e o cumprimento certo
 export function agoraParaIA(d = new Date()) {
-  const dia = d.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit" })
+  const dia = d.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" })
   const { h, m } = horaEmSP(d)
   return `Agora: ${dia}, ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")} em São Paulo. Se for cumprimentar pelo horário, use "${cumprimentoDoHorario(d)}" (mesmo que o cliente tenha usado outro).`
 }
