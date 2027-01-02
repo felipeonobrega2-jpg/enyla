@@ -50,13 +50,30 @@ export const mudou = (a: Partial<LancamentoFinanceiro>, b: Partial<LancamentoFin
   // vencimento do saldo muda quando o material fica pronto (e deixa de ser a data-sentinela quando é pago)
   || (b.categoria === "saldo-final" && (a.dataVencimento ?? null) !== (b.dataVencimento ?? null))
 
+const ehRestante = (id: string) => /^dig-.+-restante$/.test(id)
+
+/** Restante com Pix vinculado a uma linha do extrato (aba Banco) é pago: o status do pedido/Asaas ("aguardando pagamento") não sobrescreve.
+ *  `vinculos`: lancamentoId → data da transação do banco. Só leitura; não mexe na cobrança do Asaas. */
+export function restanteVinculadoVaiPago<T extends LancamentoFinanceiro>(l: T, vinculos: Map<string, string | null>): T {
+  if (!ehRestante(l.id) || l.status === "pago" || !vinculos.has(l.id)) return l
+  const data = (vinculos.get(l.id) ?? "").slice(0, 10) || new Date().toISOString().slice(0, 10)
+  return { ...l, status: "pago", dataPagamento: data, dataVencimento: data }
+}
+
+/** Edição manual para pago (porta ou tela) não é revertida pela sincronização: pago existente nunca volta a pendente aqui. */
+export const reverteriaPago = (existente: Partial<LancamentoFinanceiro>, desejado: Partial<LancamentoFinanceiro>) =>
+  existente.status === "pago" && desejado.status !== "pago"
+
 // Servidor: cria o que falta, atualiza o que mudou (custo da Villa acertado) e concilia o Pix com o banco
 export async function sincronizarDigitalNoFinanceiro(): Promise<{ criados: number; atualizados: number; conciliados: number } | string> {
   const { supabase } = await import("./supabase")
   const { lerTodosLancamentos } = await import("./lancamentosServidor")
   const { lerConfig } = await import("./configAtomica")
   const cfg = await lerConfig<{ pedidosDigitais?: Pedido[] }>()
-  const desejados = (cfg.pedidosDigitais ?? []).flatMap(p => lancamentosDoPedido(p))
+  const { vinculosDoBanco } = await import("./digitalReceber")
+  const { data: vincs } = await supabase.from("banco_transacoes").select("lancamento_ids, data").not("lancamento_ids", "is", null).limit(5000)
+  const vinculos = vinculosDoBanco((vincs ?? []) as { lancamento_ids: string[] | null; data?: string | null }[])
+  const desejados = (cfg.pedidosDigitais ?? []).flatMap(p => lancamentosDoPedido(p)).map(l => restanteVinculadoVaiPago(l, vinculos))
   if (!desejados.length) return { criados: 0, atualizados: 0, conciliados: 0 }
   let existentes: Partial<LancamentoFinanceiro>[]
   try {
@@ -71,7 +88,7 @@ export async function sincronizarDigitalNoFinanceiro(): Promise<{ criados: numbe
       const { error: er } = await supabase.from("LancamentoFinanceiro").insert(linha)
       if (er) return `erro ao lançar ${l.id}: ${er.message}`
       criados++
-    } else if (mudou(e, l)) {
+    } else if (!reverteriaPago(e, l) && mudou(e, l)) {
       await supabase.from("LancamentoFinanceiro").update({ valor: l.valor, status: l.status, dataPagamento: l.dataPagamento ?? null, ...(l.categoria === "saldo-final" ? { dataVencimento: l.dataVencimento } : {}) }).eq("id", l.id)
       atualizados++
     }
