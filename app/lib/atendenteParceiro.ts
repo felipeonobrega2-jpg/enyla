@@ -16,6 +16,7 @@ import { compactarEsquema, restaurarNulos } from "./esquemaCompacto"
 import { ESQUEMA_EXTRACAO, aplicarRascunho, faltaDoRascunho, mesclarRascunho, novoRascunho, rascunhoDoProspecto, resumoDoRascunho, temDado, type Extraido } from "./rascunhoParceiro"
 import type { CadastroParceiro } from "./parceiros"
 import type { Bloco } from "./pedidoAtendente"
+import { dataParaIA } from "./atendente"
 
 export const LINK_PARCEIROS = "https://app.enyla.com.br/parceiros"
 const LINK_SISTEMA_FORNECEDORES = "https://app.enyla.com.br/?aba=fornecedores"
@@ -228,7 +229,7 @@ export async function responderParceiro(p: ProspectoDoJid, jid: string, deps: De
     const resp = await clienteClaude(cfg.apiKey, "atendente_parceiro").beta.messages.create({
       model: MODELO, max_tokens: 800,
       output_config: { effort: "low", format: { type: "json_schema", schema: ESQUEMA } },
-      system: prompt({ nome, conhecimento, jaMandouLink, jaCadastrou: cadastrou, rascunho, semPreco }),
+      system: `${prompt({ nome, conhecimento, jaMandouLink, jaCadastrou: cadastrou, rascunho, semPreco })}\n\n${dataParaIA()}`,
       messages: [{ role: "user", content: `Conversa recente:\n${ms.map(m => `${m.from_me ? "ENYLA" : "Gráfica"}: ${String(m.corpo).slice(0, 400)}`).join("\n")}\n\nResponda a(s) última(s) mensagem(ns) da gráfica.` }],
     })
     saida = JSON.parse(resp.content.flatMap(c => c.type === "text" ? [c.text] : []).join(""))
