@@ -6,7 +6,7 @@ export const PRECO_IA: Record<string, { entrada: number; saida: number; cacheLid
   "claude-opus-5-5": { entrada: 4, saida: 20, cacheLido: 0.2 },
   "claude-opus-5": { entrada: 5, saida: 25, cacheLido: 0.5 },
   "claude-opus-4-8": { entrada: 5, saida: 25, cacheLido: 0.5 },
-  "claude-sonnet-5-5": { entrada: 2, saida: 10, cacheLido: 0.2 },
+  "claude-sonnet-5-5": { entrada: 2, saida: 10, cacheLido: 0.1 },
   "claude-haiku-5-5": { entrada: 0.1, saida: 0.5, cacheLido: 0.01 },
 }
 
@@ -29,7 +29,7 @@ export function custoUsd(modelo: string, u: UsoIA): number {
 
 // Tokens por tipo (campos opcionais: dia antigo sem eles continua lendo)
 export type TokensIA = { entrada: number; cacheLido: number; cacheGravado: number; saida: number }
-export type GastoOrigem = { usd: number; chamadas: number } & Partial<TokensIA>
+export type GastoOrigem = { usd: number; chamadas: number; modelos?: Record<string, number> } & Partial<TokensIA>
 
 // Tokens de uma chamada por tipo (cache gravado soma 5 min e 1 h)
 export function tokensDoUso(u: UsoIA): TokensIA {
@@ -44,13 +44,14 @@ export const DIAS_DETALHE_ORIGEM = 30
 
 // "origem": quem gastou (atendente, classificador-fundo, aprendizado...), para saber onde está o custo. O detalhe por
 // origem (US$, chamadas e tokens por tipo) fica só nos últimos 30 dias (o AppConfig não cresce); o total do dia fica 90.
-export function somarUso(dias: Record<string, GastoDia>, dia: string, usd: number, manterDias = 90, origem?: string, tokens?: Partial<TokensIA>): Record<string, GastoDia> {
+export function somarUso(dias: Record<string, GastoDia>, dia: string, usd: number, manterDias = 90, origem?: string, tokens?: Partial<TokensIA>, modelo?: string): Record<string, GastoDia> {
   const atual = dias[dia] ?? { usd: 0, chamadas: 0 }
   const por = { ...(atual.por ?? {}) }
   if (origem) {
     const o = por[origem] ?? { usd: 0, chamadas: 0 }
     const novo: GastoOrigem = { ...o, usd: o.usd + usd, chamadas: o.chamadas + 1 }
     if (tokens) for (const k of ["entrada", "cacheLido", "cacheGravado", "saida"] as const) novo[k] = (o[k] ?? 0) + (tokens[k] ?? 0)
+    if (modelo) novo.modelos = { ...(o.modelos ?? {}), [modelo]: (o.modelos?.[modelo] ?? 0) + 1 }   // chamadas por modelo
     por[origem] = novo
   }
   const novo: Record<string, GastoDia> = { ...dias, [dia]: { usd: atual.usd + usd, chamadas: atual.chamadas + 1, ...(Object.keys(por).length ? { por } : {}) } }

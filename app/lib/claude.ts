@@ -6,6 +6,19 @@ import type { UsoIA } from "./gastos"
 // A chave vem das Configurações do sistema (config.apiKey), enviada pela tela.
 export const MODELO = "claude-opus-5-5"
 
+// Modelo por função. O padrão é o Opus (MODELO); só as funções abaixo saem dele, para cortar custo sem mexer no texto
+// que vai ao cliente. Reversível sem código: variável de ambiente MODELO_<FUNÇÃO> (ex.: MODELO_CLASSIFICADOR=claude-opus-5-5).
+export const MODELOS_PADRAO = {
+  classificador: "claude-haiku-5-5",
+  aprendizado: "claude-sonnet-5-5",
+  diretoria: "claude-sonnet-5-5",
+  marketing: "claude-sonnet-5-5",
+} as const
+export type FuncaoIA = keyof typeof MODELOS_PADRAO
+export function modeloDe(funcao: FuncaoIA): string {
+  return process.env[`MODELO_${funcao.toUpperCase()}`]?.trim() || MODELOS_PADRAO[funcao]
+}
+
 // Se o modelo recusar por política de segurança, o servidor refaz a mesma
 // requisição num modelo alternativo escolhido pela categoria da recusa.
 export const FALLBACK = {

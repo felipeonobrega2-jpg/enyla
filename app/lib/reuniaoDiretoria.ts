@@ -5,7 +5,7 @@
 // envia pelo sistema (fica no histórico). Nada vai a cliente sem o Aprovo. O que nenhum funcionário sabe fazer fica com
 // o Felipe. A reunião seguinte cobra o resultado do que foi aprovado na anterior. Só roda no servidor.
 import { lerCampos, mudarConfig } from "./configAtomica"
-import { clienteClaude, MODELO } from "./claude"
+import { clienteClaude, modeloDe } from "./claude"
 import { montarDiretoria, DIRETORES, EQUIPE, type IdDiretor, type IdBase, type LicaoDiretor, type Diretor } from "./diretoria"
 import { quadro, executores, type Funcionario } from "./rh"
 import { chaveRecomendacao } from "./pendenciaDispensada"
@@ -131,7 +131,7 @@ export async function convocarReuniao(op: { salvar?: boolean } = {}): Promise<Re
   if (!cfg.apiKey) throw new Error("Sem chave da IA nas Configurações.")
 
   const resp = await clienteClaude(cfg.apiKey, "diretoria").beta.messages.create({
-    model: MODELO, max_tokens: 4000,
+    model: modeloDe("diretoria"), max_tokens: 4000,
     output_config: { effort: "low", format: { type: "json_schema", schema: esquema(exec.map(f => f.id)) } },
     system: `Você conduz a reunião de diretoria da ENYLA. Cada diretor tem nome (use o primeiro nome dele quando um citar o outro) (gráfica de embalagens; Offset com o Felipe, Digital 100% IA). O Felipe é o CEO. Cada diretor é um agente que gere os resultados da área dele pensando nas metas e na cultura da companhia: fala em primeira pessoa, direto, com números do placar, diz se a área está ajudando ou atrapalhando a meta do mês, e decide as próximas ações.
 Diretor não executa. Cada ação vai para um executor: um funcionário qualificado da lista (só se a ordem for exatamente o que ele sabe fazer) ou "felipe". Quando a ordem é falar com um cliente, preencha "cliente" com o nome exato das pendências e ponha na ordem os fatos que o funcionário precisa (pedido, valor).

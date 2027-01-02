@@ -8,7 +8,7 @@ const sistema = (f: ReturnType<typeof pedidoAtendente>) => f.system.map(b => b.t
 const atendente = (filtroLeads?: string) => sistema(pedidoAtendente({
   modelo: "m", cfg: { filtroLeads } as never, opts: {} as never, contexto: "", origem: "", historico: "", historicoAnterior: "", blocos: [], nomeConversa: null, agora: "agora",
 }))
-const classificador = (filtro: string) => pedidoClassificador({ modelo: "m", nome: null, texto: "oi", filtro, ensinado: "" }).system
+const classificador = (filtro: string) => pedidoClassificador({ modelo: "m", nome: null, texto: "oi", filtro, ensinado: "" }).system.map(b => b.text).join("\n")
 
 const PERGUNTA_DONO = /(é|seja)\s+(o\s+)?(dono|proprietári[oa])\s+da\s+marca|pode\s+usar\s+a\s+marca|autoriza(ção|do)\s+da\s+marca/i
 const RECUSA = /(não|nao)\s+(fa[çc]o|fazemos|atend\w+)[^.\n]*(marca\s+(de\s+)?(outra|terceiro|alheia)|medicament|farm[áa]cia|peptíd|suplement)/i

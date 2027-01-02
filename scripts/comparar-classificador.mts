@@ -62,7 +62,7 @@ async function main() {
 
   if (!rodar) {
     // --estimar: nenhuma chamada de IA. Entrada = system + conversa do pedido real (modelo só entra no preço).
-    const tokens = sel.map(s => { const p = pedido(cfg, s, MODELOS_COMPARADOS[0]); return tokensAprox(p.system + p.messages[0].content) })
+    const tokens = sel.map(s => { const p = pedido(cfg, s, MODELOS_COMPARADOS[0]); return tokensAprox(p.system.map(b => b.text).join("") + p.messages[0].content) })
     console.log(tabelaEstimativa(sel.length, tokens))
     console.log("\nNada foi enviado à IA. Para rodar de verdade: --rodar")
     return

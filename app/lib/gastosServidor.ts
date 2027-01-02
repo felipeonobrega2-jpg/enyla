@@ -23,7 +23,7 @@ export async function registrarUsoIA(modelo: string, uso: UsoIA | null | undefin
   if (!uso) return
   const usd = custoUsd(modelo, uso)
   if (!(usd > 0)) return
-  await mudarConfig((d: Cfg) => ({ gastosIA: somarUso(d.gastosIA ?? {}, diaSP(), usd, 90, origem, tokensDoUso(uso)) })).catch(() => null)
+  await mudarConfig((d: Cfg) => ({ gastosIA: somarUso(d.gastosIA ?? {}, diaSP(), usd, 90, origem, tokensDoUso(uso), modelo) })).catch(() => null)
 }
 
 // Cotação do dólar (uma vez por dia, AwesomeAPI pública); se falhar, a última ou a que você definiu
